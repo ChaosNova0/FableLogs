@@ -600,6 +600,42 @@ export async function fetchRankings(host, code, fight) {
   }
 }
 
+// The top-ranked players of one spec on one boss, from Warcraft Logs' rankings: [{ name, amount, code, fightID }]
+// in rank order (at most `count`). Rankings change slowly, so they're cached for a day. Never written from a real
+// Forever reply yet: characterRankings returns JSON, read defensively ({ rankings: [{ name, amount, report:
+// { code, fightID } }] }), and anything else gives an empty list.
+export async function fetchTopRanks(host, { encounterID, difficulty, className, specName, metric }, count = 5) {
+  const day = Math.floor(Date.now() / 86_400_000);
+  const { data } = await gql(host, `query ($e: Int!, $c: String!, $s: String!, $d: Int, $m: CharacterRankingMetricType) {
+    ${RATE_FIELDS}
+    worldData { encounter(id: $e) { characterRankings(className: $c, specName: $s, difficulty: $d, metric: $m) } }
+  }`, { e: Number(encounterID), c: className, s: specName, d: difficulty ?? null, m: metric },
+  { cacheKey: `top-ranks:${host}:${encounterID}:${difficulty}:${className}-${specName}:${metric}:${day}` });
+  const list = data?.worldData?.encounter?.characterRankings?.rankings;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((x) => typeof x?.report?.code === 'string' && /^[A-Za-z0-9]+$/.test(x.report.code) && Number.isInteger(x.report.fightID))
+    .slice(0, count)
+    .map((x) => ({ name: String(x.name ?? ''), amount: Number(x.amount) || 0, code: x.report.code, fightID: x.report.fightID }));
+}
+
+// One ranked player's pull from another report: its length, their casts and the spell names. Two small queries,
+// cached for good (a finished report doesn't change). Null when the player or pull isn't found.
+export async function fetchRankedPull(host, { code, fightID, name }) {
+  const { data } = await gql(host, `query ($code: String!, $f: [Int]!) { ${RATE_FIELDS} reportData { report(code: $code) {
+    fights(fightIDs: $f) { id startTime endTime }
+    masterData { actors(type: "Player") { id name } abilities { gameID name } }
+  } } }`, { code, f: [fightID] }, { cacheKey: `${code}:rankedpull:${fightID}` });
+  const report = data?.reportData?.report;
+  const fight = report?.fights?.find((f) => f.id === fightID);
+  const actor = report?.masterData?.actors?.find((a) => a.name === name);
+  if (!fight || !actor) return null;
+  const casts = await fetchAllEvents(host, code, { dataType: 'Casts', fightIDs: [fightID], sourceID: actor.id },
+    `${code}:casts:${fightID}:${actor.id}`);
+  const names = new Map((report.masterData.abilities || []).map((a) => [a.gameID, a.name]));
+  return { pid: actor.id, start: fight.startTime, end: fight.endTime, casts, nameOf: (id) => names.get(id) };
+}
+
 // Merge overlapping 10s pre-death windows so a wipe costs a few queries, not one per death.
 function mergeWindows(deaths) {
   // Timestamps are written into the query text, so make sure they really are numbers.

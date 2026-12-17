@@ -137,21 +137,33 @@ export function peerComparison({ fight, pid, casts, deaths = [], peers, nameOf =
   const ids = new Map();
   const tally = (id) => {
     const until = aliveUntil(fight, deaths, id);
-    const counts = new Map();
-    for (const c of casts) {
-      if (c.sourceID !== id || c.type !== 'cast' || c.timestamp > until || c.abilityGameID == null) continue;
-      const name = nameOf(c.abilityGameID) || String(c.abilityGameID);
-      if (!ids.has(name)) ids.set(name, c.abilityGameID);
-      counts.set(name, (counts.get(name) || 0) + 1);
-    }
-    return { counts, alive: until - fight.startTime };
+    return { counts: tallyCasts(casts, id, until, nameOf, ids), alive: until - fight.startTime };
   };
   const theirs = peers.map((p) => ({ ...p, ...tally(p.pid) })).filter((p) => p.alive >= MIN_PEER_ALIVE_MS);
   if (!theirs.length) return null;
-  const mine = tally(pid);
-  const rate = (t, name) => perMinute(t.counts.get(name) || 0, t.alive);
   const best = theirs.reduce((b, p) => (!b || (p.output || 0) > (b.output || 0) ? p : b), null);
-  const rows = [...ids.keys()].map((name) => ({
+  return { rows: compareRows(tally(pid), theirs, best, ids), best: { pid: best.pid, output: best.output } };
+}
+
+/**
+ * How many times one player cast each spell (by name, so ranks count together) up to `until`. ids collects one
+ * spell id per name, for links. Returns Map name → count.
+ */
+export function tallyCasts(casts, pid, until, nameOf = String, ids = new Map()) {
+  const counts = new Map();
+  for (const c of casts) {
+    if (c.sourceID !== pid || c.type !== 'cast' || c.timestamp > until || c.abilityGameID == null) continue;
+    const name = nameOf(c.abilityGameID) || String(c.abilityGameID);
+    if (!ids.has(name)) ids.set(name, c.abilityGameID);
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return counts;
+}
+
+// Rows for a comparison table: { id, name, mine, avg, best, bestCasts } (casts a minute), most used by the others first.
+function compareRows(mine, theirs, best, ids) {
+  const rate = (t, name) => perMinute(t.counts.get(name) || 0, t.alive);
+  return [...ids.keys()].map((name) => ({
     id: ids.get(name),
     name,
     mine: rate(mine, name),
@@ -159,7 +171,42 @@ export function peerComparison({ fight, pid, casts, deaths = [], peers, nameOf =
     best: rate(best, name),
     bestCasts: best.counts.get(name) || 0,
   })).filter((r) => r.mine + r.avg > 0.2).sort((a, b) => b.avg + b.best - (a.avg + a.best));
-  return { rows, best: { pid: best.pid, output: best.output } };
+}
+
+/**
+ * The player next to the top-ranked players of their spec on this boss (from other reports).
+ * @param mine  { counts, alive } for the player (tallyCasts, ms alive)
+ * @param tops  [{ name, rank, amount, counts, alive, ids }] in rank order; ids: name → spell id from their report
+ * Returns { usable } (the tops kept, in rank order) with rows: null under MIN_TOPS usable players; else also
+ * rows (like peerComparison's, `avg` over the usable tops and `best` the highest-ranked usable one), top: { name,
+ * amount } and count.
+ */
+export const MIN_TOPS = 3;
+export function topComparison({ mine, tops, ids = new Map() }) {
+  const usable = tops.filter((t) => t.alive >= MIN_PEER_ALIVE_MS);
+  if (usable.length < MIN_TOPS) return { usable, rows: null };
+  const all = new Map(ids);
+  for (const t of usable) for (const [name, id] of t.ids || []) if (!all.has(name)) all.set(name, id);
+  const best = usable[0];
+  return { usable, rows: compareRows(mine, usable, best, all), top: { name: best.name, amount: best.amount }, count: usable.length };
+}
+
+/**
+ * Tips from topComparison: spells the top players cast clearly more often (avg and #1 both), at most MAX_TIPS.
+ * Healers get none, like rotationTips.
+ */
+export function topTips({ comparison, role, spec }) {
+  if (!comparison?.rows || role === 'healer') return [];
+  return comparison.rows
+    .filter((r) => r.avg >= TIP_CPM && r.bestCasts >= MIN_BEST_CASTS && r.mine < r.avg * SHORT && r.mine < r.best * SHORT)
+    .sort((a, b) => (a.mine / a.avg) - (b.mine / b.avg))
+    .slice(0, MAX_TIPS)
+    .map((r) => ({
+      level: r.mine < r.avg * MAJOR_SHORT ? 'major' : 'minor',
+      text: r.mine === 0
+        ? `You never cast ${r.name}. The top ${comparison.count} ${spec} players on this boss cast it ${r.avg.toFixed(1)} times a minute.`
+        : `You cast ${r.name} ${r.mine.toFixed(1)} times a minute; the top ${comparison.count} ${spec} players on this boss cast it ${r.avg.toFixed(1)} times a minute.`,
+    }));
 }
 
 /**

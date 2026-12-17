@@ -6,6 +6,7 @@ import {
   fetchFightDetail, fetchDeathWindows, fetchFightCasts, fetchRankings, fetchReportTotals, fetchReportPrep, fetchFightZones, fetchFightTables,
   fetchGuild, fetchGuildReportList, fetchReportFights, fetchGuildAttendance, fetchGuildMembers, fetchZoneInfo, fetchZoneExpansions, fetchTeamSpecs, bossImage, zoneImage, specIcon, guildCachePrefix,
   fetchMechanicEvents, fetchEnemyDebuffs, fetchPlayerAuras, fetchRaidBuffEvents, fetchNamedCasts, fetchFightGraphs, fetchReportRankings, overBudget, clearReportCache,
+  fetchTopRanks, fetchRankedPull,
 } from './api.js';
 import { mechanicsFor, trackedNames, analyzeMechanics, nightMechanics, hasMechanics } from './mechanics.js';
 import { buffCoverage, debuffCoverage, nightBuffCoverage } from './buffs.js';
@@ -25,7 +26,7 @@ import {
 import { classColor, tracksPotions } from './game.js';
 import { fillItemNames } from './items.js';
 import { roleOf, tracksCooldowns } from './cooldowns.js';
-import { castGaps, opener, peerComparison, rotationTips } from './rotation.js';
+import { castGaps, opener, peerComparison, rotationTips, tallyCasts, topComparison, topTips, MIN_TOPS } from './rotation.js';
 
 const $ = (sel) => document.querySelector(sel);
 const view = $('#view');
@@ -1121,11 +1122,34 @@ function rotationHtml({ comparison, gaps, start, lk, r, specLabel, role, specKno
     ${g.raidIdle ? '<span class="muted">(most of the raid stopped too)</span>' : ''}</li>`;
   return `<section class="card"><h2>Rotation</h2>
     ${compareBlock}
+    ${specKnown ? `<div id="top-box"><p><button id="top-compare" class="secondary">Compare with the top 5 ${esc(specLabel)} players on this boss</button></p>
+      <p class="hint">Loads the five best-ranked ${esc(specLabel)} logs for this boss from Warcraft Logs (a few API points the first time, then saved).</p></div>` : ''}
     ${start?.mine != null ? `<p>First cast ${fmtTime(start.mine)} into the pull${start.raidMedian != null ? ` <span class="muted">(the raid's typical first cast: ${fmtTime(start.raidMedian)})</span>` : ''}.</p>` : ''}
     ${gaps.length ? `<h3>Longest gaps in casting</h3><ul class="gaps">${gaps.map(fmtGap).join('')}</ul>
       <p class="hint">Times you were alive but cast nothing for 5 seconds or more. A long channelled spell shows up as a gap too, and so does
         waiting for a boss to come back; gaps where most of the raid also stopped aren't counted against you.</p>` : ''}
   </section>`;
+}
+
+// The Rotation card's top-5 comparison, loaded when the button is pressed.
+function topHtml({ cmp, tips, lk, r, specLabel, role }) {
+  const n = cmp.usable.length;
+  if (!cmp.rows) {
+    return `<p class="muted">Warcraft Logs gave ${n ? `only ${n}` : 'no'} usable ranked ${esc(specLabel)} log${n === 1 ? '' : 's'} for this boss and difficulty,
+      so there's nothing reliable to compare with (at least ${MIN_TOPS} are needed).</p>`;
+  }
+  const rate = (n) => (n ? n.toFixed(1) : '0');
+  const rows = cmp.rows.slice(0, 15).map((x) => {
+    const low = x.avg >= 1 && x.mine < x.avg * 0.6;
+    return `<tr><td>${spellLink(lk, x.id, x.name)}</td>
+      <td class="num ${low ? 'no' : ''}">${rate(x.mine)}</td><td class="num">${rate(x.avg)}</td><td class="num">${rate(x.best)}</td></tr>`;
+  }).join('');
+  const who = cmp.usable.map((x) => `<a href="https://${esc(r.host)}/reports/${esc(x.code)}#fight=${Number(x.fightID)}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(', ');
+  return `<h3>Compared with the top ${cmp.count} ${esc(specLabel)} players on this boss</h3>
+    ${tips.length ? `<ul class="tips">${tips.map((t) => `<li class="tip ${t.level}"><span class="tip-icon">${TIP_ICONS[t.level]}</span><span>${esc(t.text)}</span></li>`).join('')}</ul>`
+      : `<p>${role === 'healer' ? 'Healers aren\'t given tips from this, since healing depends on assignments.' : 'Nothing you cast much less often than them.'}</p>`}
+    <table class="table rotation"><thead><tr><th>Ability</th><th class="num">You</th><th class="num">Top ${cmp.count}</th><th class="num">${esc(cmp.top.name)}</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="hint">Casts a minute. The top players, best first: ${who}. They often have better gear and a different raid setup, so look for big differences, not small ones.</p>`;
 }
 
 async function renderPlayer(r) {
@@ -1229,8 +1253,46 @@ async function renderPlayer(r) {
         </tbody></table>` : '<p class="muted">No casts recorded.</p>'}
       </article>
     </section>
-    ${rawBlock('casts', casts)}${rawBlock('rotation', { comparison, gaps, start, peers })}${rawBlock('auras', auras)}${rawBlock('rankings', rankings)}${rawBlock('damage entry', findEntry(detail.damage, r.player))}${rawBlock('healing entry', findEntry(detail.healing, r.player))}`;
+    ${rawBlock('casts', casts)}${rawBlock('rotation', { comparison, gaps, start, peers })}${store.get('fl.showRaw', false) ? '<div id="top-raw"></div>' : ''}${rawBlock('auras', auras)}${rawBlock('rankings', rankings)}${rawBlock('damage entry', findEntry(detail.damage, r.player))}${rawBlock('healing entry', findEntry(detail.healing, r.player))}`;
   bindRefresh(r);
+
+  const topButton = $('#top-compare');
+  const topLabel = topButton?.textContent;
+  topButton?.addEventListener('click', async () => {
+    const box = $('#top-box');
+    const raw = $('#top-raw');
+    topButton.disabled = true;
+    topButton.textContent = 'Loading the top players…';
+    box.querySelector('.top-error')?.remove();
+    try {
+      const ranked = await fetchTopRanks(r.host, {
+        encounterID: fight.encounterID, difficulty: fight.difficulty, className: String(actor.subType || '').replace(/\s+/g, ''), specName: me.spec,
+        metric: me.role === 'healer' ? 'hps' : 'dps',
+      }, 6);
+      // Leave this very pull out, in case the player is one of the top five.
+      const ranks = ranked.filter((x) => !(x.code === r.code && x.fightID === fight.id && x.name === actor.name)).slice(0, 5);
+      const pulls = await Promise.all(ranks.map((x) => fetchRankedPull(r.host, x).catch((err) => {
+        if (err instanceof AuthError || err instanceof RateLimitError) throw err;
+        return null;
+      })));
+      const ids = new Map();
+      const mine = { counts: tallyCasts(raidCasts, r.player, fight.startTime + pa.alive, (id) => lk.abilityName(id), ids), alive: pa.alive };
+      const tops = pulls.map((p, i) => {
+        if (!p) return null;
+        const theirIds = new Map();
+        return { ...ranks[i], counts: tallyCasts(p.casts, p.pid, p.end, p.nameOf, theirIds), alive: p.end - p.start, ids: theirIds };
+      }).filter(Boolean);
+      const cmp = topComparison({ mine, tops, ids });
+      if (!box.isConnected) return;   // moved to another page while loading
+      box.innerHTML = topHtml({ cmp, tips: topTips({ comparison: cmp, role: me.role, spec: specLabel }), lk, r, specLabel, role: me.role });
+      if (raw) raw.innerHTML = rawBlock('top players', { ranked, comparison: { ...cmp, usable: cmp.usable.map(({ name, amount, code, fightID, alive }) => ({ name, amount, code, fightID, alive })) } });
+    } catch (err) {
+      if (!box.isConnected) return;
+      topButton.disabled = false;
+      topButton.textContent = topLabel;
+      topButton.insertAdjacentHTML('afterend', `<span class="top-error muted"> Couldn't load the top players: ${esc(err.message || String(err))} Press to try again.</span>`);
+    }
+  });
 }
 
 // ---------- guild view ----------

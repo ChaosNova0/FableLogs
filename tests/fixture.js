@@ -236,6 +236,12 @@ function respond(query, variables) {
     for (const m of query.matchAll(/(r\d+): report\(code: "([^"]+)"\)/g)) reps[m[1]] = { fights: GUILD_REPORTS.find((x) => x.code === m[2])?.fights || [] };
     return { data: { ...rate, reportData: reps } };
   }
+  if (query.includes('characterRankings')) {
+    // The top five of a spec on a boss: made-up players whose logs are copies of Glacia in pull 3.
+    const names = ['Rimefang', 'Shiverlight', 'Coldwater', 'Frostmourn', 'Icewhisper', 'Snowdrift'];
+    return { data: { ...rate, worldData: { encounter: { characterRankings: { page: 1, hasMorePages: true, count: 6,
+      rankings: names.map((name, i) => ({ name, class: variables.c, spec: variables.s, amount: 2000 - i * 50, report: { code: `TopLog000${i + 1}`, fightID: 3, startTime: 0 } })) } } } } };
+  }
   if (query.includes('worldData')) {
     const zones = [...query.matchAll(/z(\d+): zone/g)].map((m) => [`z${m[1]}`, {
       id: Number(m[1]), difficulties: [{ id: 3, name: 'Normal' }, { id: 4, name: 'Heroic' }],
@@ -271,6 +277,12 @@ function respond(query, variables) {
     return { data: { reportData: { reports: { data, has_more_pages: page * variables.limit < GUILD_REPORTS.length } } } };
   }
   if (query.includes('guildData')) return { data: { guildData: { guild: GUILD } } };
+  if (query.includes('actors(type: "Player")') && variables.code?.startsWith('TopLog')) {
+    // A ranked player's pull in someone else's log: pull 3, with the ranked player as actor 11.
+    const name = ['Rimefang', 'Shiverlight', 'Coldwater', 'Frostmourn', 'Icewhisper', 'Snowdrift'][Number(variables.code.slice(-1)) - 1];
+    return wrap({ fights: [{ id: 3, startTime: FIGHTS[2].startTime, endTime: FIGHTS[2].endTime }],
+      masterData: { actors: [{ id: 11, name }], abilities: REPORT.masterData.abilities } });
+  }
   if (query.includes('masterData')) {
     // Every log is the same night's pulls, but under its own code, title and date so pages across logs can tell them apart.
     const g = variables.code !== REPORT.code && GUILD_REPORTS.find((x) => x.code === variables.code);
@@ -377,7 +389,9 @@ function respond(query, variables) {
   }
   if (query.includes('dataType: Casts') && query.includes('filterExpression')) return wrap({ events: { data: potions, nextPageTimestamp: null } });
   if (query.includes('dataType: Casts')) {
-    return wrap({ events: { data: fightCasts(FIGHTS.find((x) => x.id === fightsIn(query)[0])), nextPageTimestamp: null } });
+    const all = fightCasts(FIGHTS.find((x) => x.id === fightsIn(query)[0]));
+    const source = Number((query.match(/sourceID: (\d+)/) || [])[1]);
+    return wrap({ events: { data: source ? all.filter((e) => e.sourceID === source) : all, nextPageTimestamp: null } });
   }
   return { errors: [{ message: `preview fixture has no answer for: ${query.slice(0, 80)}` }] };
 }

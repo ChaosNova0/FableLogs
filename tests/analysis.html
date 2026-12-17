@@ -186,6 +186,11 @@ const pots = [
   const savedToken = localStorage.getItem('fl.token');
   localStorage.setItem('fl.token', JSON.stringify({ access: 'test', expires: null }));
   try {
+    // Top-ranked players: a reply without the expected rankings JSON gives an empty list, not an error.
+    const noRanks = await api.fetchTopRanks('forever.warcraftlogs.com', { encounterID: 1, difficulty: Date.now(), className: 'Mage', specName: 'Frost', metric: 'dps' });
+    const rankQuery = sent.find((x) => x.query.includes('characterRankings'));
+    check('rotation: top ranks read defensively', Array.isArray(noRanks) && !noRanks.length && rankQuery?.variables.c === 'Mage' && rankQuery.variables.s === 'Frost' && rankQuery.variables.m === 'dps', JSON.stringify(rankQuery));
+    sent.length = 0;
     const code = `NoPotions${Date.now()}`;
     const fightIn = { id: 1, startTime: 0, endTime: 1000 };
     const quiet = await Promise.all([
@@ -837,6 +842,19 @@ check('nights chart: needs two values', nightsChart([{ label: 'a', value: 1, tit
   check('rotation: restarted casts aren\'t a gap', !castGaps({ fight: { startTime: 0, endTime: 10000 }, pid: 1, casts: retry }).length);
   // An interrupted cast isn't joined to a much later instant of the same spell.
   const nightfall = [ev(1, 1, 686), ev(1, 10, 686, 'begincast'), ev(1, 40, 686), ev(1, 41, 686)];
+  // Compared with the top-ranked players of the spec, from other logs.
+  const { tallyCasts, topComparison, topTips } = await import('../js/rotation.js');
+  const ids = new Map();
+  const mineTop = { counts: tallyCasts(casts, 1, 60000, nameOf, ids), alive: 60000 };
+  const topOf = (n) => { const m = new Map(); return { name: `Top${n}`, amount: 100 - n, counts: tallyCasts(casts, 2, 60000, nameOf, m), alive: 60000, ids: m }; };
+  check('rotation: under 3 top players, no comparison', topComparison({ mine: mineTop, tops: [topOf(1), topOf(2)], ids }).rows === null);
+  const top = topComparison({ mine: mineTop, tops: [topOf(1), topOf(2), topOf(3), { ...topOf(4), alive: 5000 }], ids });
+  check('rotation: top comparison drops short pulls and averages the rest', top.rows && top.count === 3 && top.usable.length === 3 && top.top.name === 'Top1' && Math.abs(top.rows.find((x) => x.name === 'Cone of Cold').avg - 4) < 1e-9, JSON.stringify(top));
+  const tTips = topTips({ comparison: top, role: 'dps', spec: 'Frost Mage' });
+  check('rotation: top tip names the spell and the top players', tTips.some((x) => x.level === 'major' && x.text === 'You never cast Cone of Cold. The top 3 Frost Mage players on this boss cast it 4.0 times a minute.'), JSON.stringify(tTips));
+  check('rotation: no top tips for healers', !topTips({ comparison: top, role: 'healer', spec: 'x' }).length);
+  check('rotation: a spell only in the top players\' log still gets its id', top.rows.find((x) => x.name === 'Cone of Cold').id === 120);
+
   check('rotation: an interrupted cast isn\'t joined to a later one', castGaps({ fight: { startTime: 0, endTime: 42000 }, pid: 1, casts: nightfall }).some((g) => g.from === 10000 && g.to === 40000 && g.after === 686 && !g.fromPull));
 }
 
