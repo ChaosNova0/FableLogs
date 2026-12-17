@@ -2,6 +2,7 @@
 import { cooldownsFor, matchesCooldown, roleOf } from './cooldowns.js';
 import { SPEC_MODULES } from './specs/index.js';
 import { fmtTime } from './analysis.js';
+import { tracksPotions } from './game.js';
 
 const LEVEL_ORDER = { major: 0, minor: 1, info: 2, good: 3 };
 
@@ -247,10 +248,11 @@ export function analyzePlayer(ctx) {
     if (missing.length) tip('minor', `You pulled without ${missing.join(' or ')}.`);
   }
   const usedManaPot = role === 'healer' && ctx.prep?.otherPots.length > 0;
-  if (ctx.prep && role !== 'tank' && !ctx.prep.prePot && !ctx.prep.combatPots && !usedManaPot) {
+  // Potions aren't judged while the game's potion names aren't known (game.js).
+  if (ctx.prep && tracksPotions() && role !== 'tank' && !ctx.prep.prePot && !ctx.prep.combatPots && !usedManaPot) {
     tip('minor', role === 'healer'
-      ? 'You didn\'t use a potion. A mana or intellect potion is free throughput on a long fight.'
-      : 'You didn\'t use a potion. A pre-pot plus one during Bloodlust is free damage.');
+      ? 'You didn\'t use a potion. A mana potion is free throughput on a long fight.'
+      : 'You didn\'t use a potion. A pre-pot plus one during the fight is free damage.');
   }
 
   if (ranking?.rankPercent != null) {

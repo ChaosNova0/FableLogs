@@ -4,12 +4,9 @@ import { findEntry } from './performance.js';
 import { analyzeMechanics } from './mechanics.js';
 import { buffCoverage, debuffCoverage } from './buffs.js';
 
-// Raid-wide cooldowns and Bloodlust, matched by cast name.
-export const RAID_COOLDOWNS = [
-  'Bloodlust', 'Heroism', 'Time Warp', 'Ancient Hysteria',
-  'Tranquility', 'Divine Hymn', 'Power Word: Barrier', 'Rallying Cry', 'Spirit Link Totem', 'Healing Tide Totem',
-  'Revival', 'Aura Mastery', 'Devotion Aura', 'Anti-Magic Zone', 'Smoke Bomb', 'Demoralizing Banner', 'Hymn of Hope',
-];
+// Raid-wide cooldowns, matched by cast name. WoW: Forever's haven't been checked against a real log yet, so the list
+// starts empty and the compare page leaves the cooldowns card out until it has some.
+export const RAID_COOLDOWNS = [];
 
 const CHANNEL_MS = 15_000;
 
@@ -66,12 +63,10 @@ export function summarizePull(side, lk, info) {
     if (c.type !== 'cast' || c.timestamp < fight.startTime || c.timestamp > fight.endTime || !lk.isPlayer(c.sourceID)) continue;
     const name = lk.abilityName(c.abilityGameID);
     if (!RAID_COOLDOWNS.includes(name)) continue;
-    // The four Bloodlust effects are one thing for comparing.
-    const key = ['Heroism', 'Time Warp', 'Ancient Hysteria'].includes(name) ? 'Bloodlust' : name;
-    if (!cooldowns.has(key)) cooldowns.set(key, []);
-    // Channelled cooldowns (Tranquility, Divine Hymn) log a cast for every tick, so casts by the same player within
+    if (!cooldowns.has(name)) cooldowns.set(name, []);
+    // Channelled cooldowns (such as Tranquility) can log a cast for every tick, so casts by the same player within
     // CHANNEL_MS of their last one are the same use.
-    const list = cooldowns.get(key);
+    const list = cooldowns.get(name);
     const last = list.findLast((x) => x.pid === c.sourceID);
     if (last && rel(c.timestamp) - last.lastTick <= CHANNEL_MS) { last.lastTick = rel(c.timestamp); continue; }
     list.push({ at: rel(c.timestamp), pid: c.sourceID, lastTick: rel(c.timestamp) });

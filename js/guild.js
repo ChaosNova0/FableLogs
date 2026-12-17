@@ -9,9 +9,10 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
  *                   bossPercentage, fightPercentage, startTime, endTime, difficulty, size }] }] — fight times are relative to the report.
  * @param opts.difficultyNames  Map "zoneId:difficultyId" → name, from fetchZoneInfo().
  * @param opts.zoneEncounters   Map zoneId → [{ id, name }], every boss in each raid, from fetchZoneInfo().
- * @param opts.topOnly          Only count each boss at its top size and difficulty: 25-player when the guild has pulled
- *                              it at 25 (else 10), then the highest difficulty pulled at that size. Raid-night totals
- *                              still count every pull.
+ * @param opts.topOnly          Only count each boss at the highest difficulty the guild has pulled it on. Raid-night
+ *                              totals still count every pull.
+ * Raid size isn't part of what makes a boss row: a log's size for a pull may be the number of players who were there
+ * rather than the raid's size, so splitting on it could hide kills. Not yet checked on a real WoW: Forever log.
  */
 export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncounters = new Map(), topOnly = false } = {}) {
   const sorted = [...reports].sort((a, b) => a.startTime - b.startTime);
@@ -21,15 +22,14 @@ export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncou
     for (const f of r.fights || []) {
       if (!f.encounterID) continue;
       const t = top.get(f.encounterID);
-      const size = f.size ?? 0;
       const diff = f.difficulty ?? 0;
-      if (!t || size > t.size || (size === t.size && diff > t.difficulty)) top.set(f.encounterID, { size, difficulty: diff });
+      if (!t || diff > t.difficulty) top.set(f.encounterID, { difficulty: diff });
     }
   }
   const counts = (f) => {
     if (!topOnly) return true;
     const t = top.get(f.encounterID);
-    return (f.size ?? 0) === t.size && (f.difficulty ?? 0) === t.difficulty;
+    return (f.difficulty ?? 0) === t.difficulty;
   };
 
   const nights = sorted.map((r) => {
@@ -53,11 +53,10 @@ export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncou
   sorted.forEach((r, ri) => {
     for (const f of r.fights || []) {
       if (!f.encounterID || !counts(f)) continue;
-      // 10- and 25-player are separate lockouts in MoP, so size is part of what makes a boss row.
-      const key = `${f.encounterID}:${f.difficulty ?? ''}:${f.size ?? ''}`;
+      const key = `${f.encounterID}:${f.difficulty ?? ''}`;
       if (!bosses.has(key)) {
         bosses.set(key, {
-          key, encounterID: f.encounterID, name: f.name, difficulty: f.difficulty ?? null, size: f.size ?? null,
+          key, encounterID: f.encounterID, name: f.name, difficulty: f.difficulty ?? null,
           zoneId: r.zone?.id ?? null, zone: r.zone?.name || 'Other',
           firstSeen: r.startTime + f.startTime, lastSeen: 0, pulls: 0, wipes: 0, wipesBeforeKill: 0, bestWipe: null, kills: [], nights: new Set(), attempts: [],
         });
@@ -84,7 +83,7 @@ export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncou
     }
   });
 
-  // A boss done on more than one difficulty or size gets a label so the rows can be told apart.
+  // A boss done on more than one difficulty gets a label so the rows can be told apart.
   const variants = new Map();
   for (const b of bosses.values()) {
     if (!variants.has(b.name)) variants.set(b.name, []);
@@ -100,15 +99,10 @@ export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncou
       if (new Set(siblings.map((s) => s.difficulty)).size > 1 && b.difficulty != null) {
         parts.push(difficultyNames.get(`${b.zoneId}:${b.difficulty}`) || `difficulty ${b.difficulty}`);
       }
-      // Some sites already name difficulties by size ("25 Player (Heroic)"), so don't repeat it.
-      if (new Set(siblings.map((s) => s.size)).size > 1 && b.size && !parts.some((p) => p.includes(String(b.size)))) {
-        parts.push(`${b.size}-player`);
-      }
       if (parts.length) label = `${b.name} (${parts.join(', ')})`;
     }
-    // "Heroic · 25-player", shown beside the boss when only its top difficulty is counted.
-    const diffName = b.difficulty != null ? difficultyNames.get(`${b.zoneId}:${b.difficulty}`) : null;
-    const variant = [diffName, b.size && !(diffName || '').includes(String(b.size)) ? `${b.size}-player` : null].filter(Boolean).join(' · ');
+    // The difficulty's name, shown beside the boss when only its top difficulty is counted.
+    const variant = (b.difficulty != null ? difficultyNames.get(`${b.zoneId}:${b.difficulty}`) : null) || '';
     return {
       ...b,
       nights: b.nights.size,
@@ -149,7 +143,7 @@ export function summarizeGuild(reports, { difficultyNames = new Map(), zoneEncou
 }
 
 /**
- * One entry per raid with every boss once (all difficulties and sizes merged), in the raid's own order when
+ * One entry per raid with every boss once (all difficulties merged), in the raid's own order when
  * the site's boss list is known: { name, zoneId, killed, total, cleared, bosses: [{ id, name, killed, kills,
  * firstKill, bestWipe, pulls }] }.
  */

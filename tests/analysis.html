@@ -122,6 +122,113 @@ const pots = [
   { type: 'cast', sourceID: 3, abilityGameID: 105702, timestamp: 1000 },
   { type: 'cast', sourceID: 1, abilityGameID: 105702, timestamp: 60000 },
 ];
+
+// ---------- WoW: Forever: the game lists are still empty ----------
+// Until a real Forever log shows the names, the lists of potions, raid buffs, cooldowns, spec checks, boss mechanics
+// and enchant slots are empty. Each feature that needs one must then stay quiet: judge nobody and fetch nothing.
+{
+  const { CONFIG } = await import('../js/config.js');
+  const { classColor, tracksPotions } = await import('../js/game.js');
+  const { buffCoverage, debuffCoverage, nightBuffCoverage, raidBuffNames } = await import('../js/buffs.js');
+  const { hasMechanics, mechanicsFor, trackedNames } = await import('../js/mechanics.js');
+  const { cooldownsFor, tracksCooldowns, roleOf } = await import('../js/cooldowns.js');
+  const { SPEC_MODULES } = await import('../js/specs/index.js');
+  const { RAID_COOLDOWNS } = await import('../js/compare.js');
+  const { prepOverview, tracksEnchants } = await import('../js/prep.js');
+  const { fightKudos } = await import('../js/kudos.js');
+  const { analyzePlayer } = await import('../js/performance.js');
+  const api = await import('../js/api.js');
+
+  check('forever: site and Wowhead', CONFIG.defaultHost === 'forever.warcraftlogs.com' && CONFIG.wowheadFlavor === 'forever');
+  check('forever: bare code goes to the Forever site', parseReportLink('AbCdEf1234567890')?.host === 'forever.warcraftlogs.com');
+  const p0 = parseReportLink('https://forever.warcraftlogs.com/reports/AbCdEf1234567890#fight=3');
+  check('forever: link parsed', p0?.host === 'forever.warcraftlogs.com' && p0.fight === 3, JSON.stringify(p0));
+  check('forever: nine classes', classColor('Warrior') !== 'var(--text)' && classColor('Monk') === 'var(--text)' && classColor('Death Knight') === 'var(--text)');
+  check('forever: roles', roleOf('Druid', 'Guardian') === 'tank' && roleOf('Paladin', 'Holy') === 'healer' && roleOf('Druid', 'Feral') === 'dps');
+
+  const c0 = consumables(report.fights[0], combatants, pots, lk);
+  check('no potion list: potions not judged', !tracksPotions() && c0.tracksPotions === false && c0.noPotions.length === 0, c0.noPotions.join());
+  check('no potion list: flask and food still judged', c0.missingFlask.join() === '2,3' && c0.missingFood.join() === '3');
+  const fedOnly = consumables(report.fights[0], [{ sourceID: 1, auras: [{ ability: 105691 }, { ability: 104277 }] }], [], lk);
+  const fk0 = fightKudos({ fight: report.fights[0], lk, detail: { damage: { entries: [] }, healing: { entries: [] }, interrupts: [], dispels: [] }, deaths: [], prep: fedOnly, rankings: null });
+  const prepared = fk0.find((k) => k.title === 'Fully prepared');
+  check('no potion list: fully prepared is flask and food', prepared?.pids.join() === '1' && prepared.text === 'Flask and food', JSON.stringify(prepared));
+  const pa0 = analyzePlayer({
+    fight: { id: 1, startTime: 0, endTime: 100000 }, pid: 3, lk, healing: null, casts: [], deaths: [], rankings: null,
+    damage: { entries: [{ id: 3, icon: 'Mage-Frost', total: 1000, activeTime: 95000 }] }, prep: fedOnly.rows.find((r) => r.pid === 3),
+  });
+  check('no potion list: no potion tip', !pa0.tips.some((x) => x.text.includes('potion')), JSON.stringify(pa0.tips));
+  check('no cooldown list: none judged', !tracksCooldowns() && cooldownsFor('Mage', 'Frost').length === 0 && pa0.cooldowns.length === 0 && RAID_COOLDOWNS.length === 0);
+  check('no spec checks', Object.keys(SPEC_MODULES).length === 0 && !pa0.hasSpecModule && pa0.uptimes.length === 0);
+
+  check('no raid buff list: nothing to show', raidBuffNames().length === 0 && buffCoverage([1, 2], combatants, lk, []) === null
+    && nightBuffCoverage([{ fight: { id: 1 }, coverage: null }]) === null);
+  check('no raid debuff list: nothing to show', debuffCoverage({ auras: [{ name: 'Sunder Armor', totalUptime: 50 }] }, { startTime: 0, endTime: 100 }, lk, []) === null);
+  check('no mechanics: nothing tracked', !hasMechanics() && mechanicsFor('Onyxia') === null && trackedNames(['Onyxia']).avoid.length === 0);
+
+  const gear0 = Array.from({ length: 19 }, (_, slot) => (slot === 3 || slot === 18 ? { id: 0 } : { id: 1000 + slot, itemLevel: 70, permanentEnchant: 0 }));
+  const po0 = prepOverview(report, lk, [{ type: 'combatantinfo', fight: 1, sourceID: 1, auras: [{ ability: 105691 }, { ability: 104277 }], gear: gear0 }], []);
+  const w0 = po0.players.find((p) => p.pid === 1);
+  check('no enchant list: enchants not judged', !tracksEnchants() && !po0.tracksEnchants && w0.missingEnchants.length === 0 && !po0.issues.some((i) => i.includes('enchant')), JSON.stringify(po0.issues));
+  check('no potion list: pre-pot rate left blank', !po0.tracksPotions && w0.prePotPct === null);
+  check('ranged slot counts toward item level', w0.ilvl === 70 && w0.gear.some((g) => g.slot === 17), String(w0.ilvl));
+
+  // The queries behind those features aren't sent at all, so they cost no API points. fetch is stubbed and every
+  // request recorded; a token is set for the test and removed afterwards.
+  const realFetch = window.fetch;
+  const sent = [];
+  window.fetch = async (url, init) => {
+    sent.push({ url: String(url), ...JSON.parse(init.body) });
+    const report = { events: { data: [], nextPageTimestamp: null }, combatants: { data: [] }, interrupts: { data: [] }, dispels: { data: [] }, damage: { data: { entries: [] } }, healing: { data: { entries: [] } } };
+    return new Response(JSON.stringify({ data: { reportData: { report } } }), { status: 200 });
+  };
+  const savedToken = localStorage.getItem('fl.token');
+  localStorage.setItem('fl.token', JSON.stringify({ access: 'test', expires: null }));
+  try {
+    const code = `NoPotions${Date.now()}`;
+    const fightIn = { id: 1, startTime: 0, endTime: 1000 };
+    const quiet = await Promise.all([
+      api.fetchRaidBuffEvents('forever.warcraftlogs.com', code, [1]),
+      api.fetchEnemyDebuffs('forever.warcraftlogs.com', code, fightIn),
+      api.fetchNamedCasts('forever.warcraftlogs.com', code, [1], RAID_COOLDOWNS),
+    ]);
+    check('empty lists: no buff, debuff or cooldown queries', sent.length === 0 && quiet[0].length === 0 && quiet[1] === null && quiet[2].length === 0, JSON.stringify(sent));
+    const detail0 = await api.fetchFightDetail('forever.warcraftlogs.com', code, fightIn);
+    window.fl_cacheCode = code;
+    check('empty lists: fight query leaves potions out', sent.length === 1 && !sent[0].query.includes('potions:') && !sent[0].query.includes('$pf') && !('pf' in sent[0].variables)
+      && sent[0].url.startsWith('https://forever.warcraftlogs.com/') && detail0.potions.length === 0 && !Object.keys(detail0.errors).length, JSON.stringify(sent[0]));
+    const prep0 = await api.fetchReportPrep('forever.warcraftlogs.com', code, [1]);
+    check('empty lists: prep fetches combatant info only', sent.length === 2 && sent[1].query.includes('CombatantInfo') && prep0?.potions.length === 0, JSON.stringify(sent.slice(1)));
+  } finally {
+    window.fetch = realFetch;
+    if (savedToken === null) localStorage.removeItem('fl.token'); else localStorage.setItem('fl.token', savedToken);
+  }
+}
+
+// From here on, the rules are tested with made-up tables (tests/testdata.js) loaded into those lists.
+const { loadTestTables } = await import('./testdata.js');
+loadTestTables();
+
+// A pull cached while the potion list was empty must be fetched again once potions are listed, or everyone would
+// be flagged for skipping a potion that was never asked for.
+{
+  const { fetchFightDetail } = await import('../js/api.js');
+  const realFetch = window.fetch;
+  const sent = [];
+  window.fetch = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ data: { reportData: { report: { combatants: { data: [] }, potions: { data: [] } } } } }), { status: 200 });
+  };
+  const savedToken = localStorage.getItem('fl.token');
+  localStorage.setItem('fl.token', JSON.stringify({ access: 'test', expires: null }));
+  try {
+    await fetchFightDetail('forever.warcraftlogs.com', window.fl_cacheCode, { id: 1, startTime: 0, endTime: 1000 });
+    check('cache: a new potion list fetches the pull again', sent.length === 1 && sent[0].query.includes('potions:') && sent[0].variables.pf.includes('Potion of the Jade Serpent'), JSON.stringify(sent));
+  } finally {
+    window.fetch = realFetch;
+    if (savedToken === null) localStorage.removeItem('fl.token'); else localStorage.setItem('fl.token', savedToken);
+  }
+}
 const c = consumables(report.fights[0], combatants, pots, lk);
 check('missing flask', c.missingFlask.join() === '2,3', c.missingFlask.join());
 check('missing food', c.missingFood.join() === '3', c.missingFood.join());
@@ -154,7 +261,6 @@ const p1 = parseReportLink('https://classic.warcraftlogs.com/reports/AbCdEf12345
 check('parse classic link', p1 && p1.host === 'classic.warcraftlogs.com' && p1.code === 'AbCdEf1234567890' && p1.fight === 7, JSON.stringify(p1));
 const p2 = parseReportLink('warcraftlogs.com/reports/AbCdEf1234567890');
 check('parse bare www link', p2 && p2.host === 'www.warcraftlogs.com', JSON.stringify(p2));
-check('parse bare code', parseReportLink('AbCdEf1234567890')?.host === 'classic.warcraftlogs.com');
 check('reject other host', parseReportLink('https://evil.com/reports/AbCdEf1234567890') === null);
 
 // ---------- Player performance ----------
@@ -225,7 +331,7 @@ check('report kudos without totals', reportKudos({ report, lk, deaths, totals: n
 const { prepOverview } = await import('../js/prep.js');
 // 19 slots in slot order; empty slots have id 0. Warrior: 2H (no off hand), legs and feet unenchanted.
 const gearOf = (ilvl, unenchanted = []) => Array.from({ length: 19 }, (_, slot) => {
-  if (slot === 16 || slot === 17) return { id: 0 };
+  if (slot === 16) return { id: 0 };
   if (slot === 3 || slot === 18) return { id: 5000 + slot, itemLevel: 1 };
   return { id: 1000 + slot, itemLevel: ilvl, quality: 4, permanentEnchant: unenchanted.includes(slot) ? 0 : 4400 };
 });
@@ -240,7 +346,7 @@ const po = prepOverview(report, lk, ciNight, potsNight);
 const warrior = po.players.find((p) => p.pid === 1);
 const priestP = po.players.find((p) => p.pid === 2);
 check('prep: gear from latest pull', warrior.ilvl === 496, String(warrior.ilvl));
-check('prep: 2H counted twice over 16 slots', priestP.ilvl === 480, String(priestP.ilvl));
+check('prep: 2H counted twice over 17 slots (ranged counts)', priestP.ilvl === 480, String(priestP.ilvl));
 check('prep: shirt/tabard excluded from gear', !warrior.gear.some((g) => g.slot === 3 || g.slot === 18));
 check('prep: missing enchants named', warrior.missingEnchants.join() === 'Legs,Feet', warrior.missingEnchants.join());
 check('prep: flask 1 of 2', warrior.flaskPct === 0.5 && warrior.flaskMissed === 1);
@@ -304,21 +410,18 @@ check('guild: latest-night first kill takeaway', gsum.takeaways.some((t) => t.st
 check('guild: progression takeaway', gsum.takeaways.some((t) => t.startsWith("Still working on Gara'jal: 1 pull over 1 night")), JSON.stringify(gsum.takeaways));
 check('guild: faster kills takeaway', gsum.takeaways.some((t) => t.includes('Stone Guard 5:30 → 4:10')), JSON.stringify(gsum.takeaways));
 
-// Difficulty and size labels only appear when a boss has more than one variant.
+// Difficulty labels only appear when a boss has more than one difficulty. Raid size doesn't split a boss: a log's
+// size for a pull may be the number of players there, so 38- and 40-player pulls are the same boss.
 const vf = (id, diff, size, kill) => ({ ...gf(id, 1, 'Stone Guard', kill, id * 400000, 300), difficulty: diff, size });
-const vreports = [{ code: 'V1', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [vf(1, 3, 10, true), vf(2, 4, 10, false), vf(3, 3, 25, true), vf(4, 99, 10, true)] }];
+const vreports = [{ code: 'V1', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [vf(1, 3, 38, true), vf(2, 4, 40, false), vf(3, 3, 40, true), vf(4, 99, 40, true)] }];
 const vnames = new Map([['1008:3', 'Normal'], ['1008:4', 'Heroic']]);
 const vsum = summarizeGuild(vreports, { difficultyNames: vnames });
 const labels = vsum.bosses.map((b) => b.label).sort();
-check('difficulty: named from API', labels.includes('Stone Guard (Heroic, 10-player)'), JSON.stringify(labels));
-check('difficulty: size added when sizes differ', labels.includes('Stone Guard (Normal, 10-player)') && labels.includes('Stone Guard (Normal, 25-player)'), JSON.stringify(labels));
-check('difficulty: unknown id falls back to number', labels.includes('Stone Guard (difficulty 99, 10-player)'), JSON.stringify(labels));
-const heroicOnly = summarizeGuild([{ code: 'H', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [vf(1, 3, 10, true), vf(2, 4, 10, true)] }], { difficultyNames: vnames });
-check('difficulty: name alone when sizes match', heroicOnly.bosses.map((b) => b.label).sort().join() === 'Stone Guard (Heroic),Stone Guard (Normal)', JSON.stringify(heroicOnly.bosses.map((b) => b.label)));
-check('difficulty: new kills use labels', vsum.nights[0].newKills.includes('Stone Guard (Normal, 25-player)'), JSON.stringify(vsum.nights[0].newKills));
-const sized = summarizeGuild([{ code: 'S', startTime: day, zone: { id: 1, name: 'X' }, fights: [vf(1, 3, 10, true), vf(2, 3, 25, true)] }],
-  { difficultyNames: new Map([['1:3', '25 Player (Heroic)']]) });
-check('difficulty: no size label when difficulty is the same', sized.bosses.map((b) => b.label).sort().join() === 'Stone Guard (10-player),Stone Guard (25-player)', JSON.stringify(sized.bosses.map((b) => b.label)));
+check('difficulty: named from API, sizes merged', labels.join() === 'Stone Guard (Heroic),Stone Guard (Normal),Stone Guard (difficulty 99)', JSON.stringify(labels));
+check('difficulty: pulls of different sizes are one boss', vsum.bosses.find((b) => b.difficulty === 3).kills.length === 2);
+check('difficulty: new kills use labels', vsum.nights[0].newKills.includes('Stone Guard (Normal)'), JSON.stringify(vsum.nights[0].newKills));
+const sized = summarizeGuild([{ code: 'S', startTime: day, zone: { id: 1, name: 'X' }, fights: [vf(1, 3, 37, true), vf(2, 3, 40, true)] }]);
+check('size: no label or split when only the size differs', sized.bosses.length === 1 && sized.bosses[0].label === 'Stone Guard', JSON.stringify(sized.bosses.map((b) => b.label)));
 check('difficulty: single variant has no label', gsum.bosses.every((b) => !b.label.includes('(')));
 const moved = summarizeGuild([
   { code: 'M1', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [vf(1, 3, 10, true)] },
@@ -369,7 +472,7 @@ check('team: most-played role and spec', team.dps.length === 1 && team.dps[0].na
 check('team: only current raiders (lapsed Bob left out)', !team.tank.length);
 check('team: unseen raiders go under unknown role', team.unknown.map((p) => p.name).join() === 'Pug' && team.unknown[0].className === 'Rogue', JSON.stringify(team.unknown));
 const { specIcon } = await import('../js/api.js');
-check('spec icon url', specIcon('Death Knight', 'Blood').endsWith('/icons/DeathKnight-Blood.jpg') && specIcon('Hunter', 'Beast Mastery').endsWith('/icons/Hunter-BeastMastery.jpg') && specIcon('Mage', null).endsWith('/icons/Mage.jpg'));
+check('spec icon url', specIcon('Druid', 'Guardian').endsWith('/icons/Druid-Guardian.jpg') && specIcon('Hunter', 'Beast Mastery').endsWith('/icons/Hunter-BeastMastery.jpg') && specIcon('Mage', null).endsWith('/icons/Mage.jpg'));
 
 // Raid progress: full boss list from the site, merged across difficulties.
 const prog = summarizeGuild(greports, { zoneEncounters: new Map([[undefined, []]]) }).progress;
@@ -406,16 +509,16 @@ const [named, unnamed] = box.querySelectorAll('a');
 check('items: name filled in as text', named.textContent === '<b>Blade</b> of Tests' && !named.querySelector('b') && named.classList.contains('named'));
 check('items: fallback kept when lookup fails', unnamed.textContent === 'Off hand' && !unnamed.classList.contains('named'));
 
-// Top difficulty only: 25-player wins over 10, then the highest difficulty pulled at that size.
+// Top difficulty only: the highest difficulty pulled, whatever the size of each pull.
 const tf = (id, diff, size, kill, pct = 40) => ({ ...gf(id, 1, 'Stone Guard', kill, id * 400000, 300, pct), difficulty: diff, size });
-const topRep = [{ code: 'T', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [tf(1, 3, 10, true), tf(2, 4, 10, true), tf(3, 3, 25, true), tf(4, 4, 25, false, 22)] }];
+const topRep = [{ code: 'T', startTime: day, zone: { id: 1008, name: 'MSV' }, fights: [tf(1, 3, 40, true), tf(2, 4, 36, false, 22), tf(3, 3, 40, true), tf(4, 4, 40, false, 30)] }];
 const topSum = summarizeGuild(topRep, { topOnly: true, difficultyNames: vnames });
-check('top only: one row at heroic 25', topSum.bosses.length === 1 && topSum.bosses[0].difficulty === 4 && topSum.bosses[0].size === 25, JSON.stringify(topSum.bosses.map((b) => [b.difficulty, b.size])));
-check('top only: heroic 25 not yet killed', topSum.bosses[0].kills.length === 0 && topSum.bosses[0].bestWipe.pct === 22);
-check('top only: variant label', topSum.bosses[0].variant === 'Heroic · 25-player', topSum.bosses[0].variant);
-check('top only: raid nights still count every pull', topSum.nights[0].pulls === 4 && topSum.nights[0].kills === 3);
-const tenOnly = summarizeGuild([{ ...topRep[0], fights: [tf(1, 3, 10, true), tf(2, 4, 10, true)] }], { topOnly: true });
-check('top only: 10-player kept when it is all there is', tenOnly.bosses.length === 1 && tenOnly.bosses[0].size === 10 && tenOnly.bosses[0].difficulty === 4);
+check('top only: one row at the top difficulty, every size', topSum.bosses.length === 1 && topSum.bosses[0].difficulty === 4 && topSum.bosses[0].pulls === 2, JSON.stringify(topSum.bosses.map((b) => [b.difficulty, b.pulls])));
+check('top only: not yet killed, best wipe across sizes', topSum.bosses[0].kills.length === 0 && topSum.bosses[0].bestWipe.pct === 22);
+check('top only: variant label', topSum.bosses[0].variant === 'Heroic', topSum.bosses[0].variant);
+check('top only: raid nights still count every pull', topSum.nights[0].pulls === 4 && topSum.nights[0].kills === 2);
+const oneDiff = summarizeGuild([{ ...topRep[0], fights: [tf(1, 3, 38, true), tf(2, 3, 40, true)] }], { topOnly: true });
+check('top only: a smaller pull still counts', oneDiff.bosses.length === 1 && oneDiff.bosses[0].kills.length === 2 && oneDiff.bosses[0].difficulty === 3);
 
 // Raid progress by expansion, newest first; guild-wide tiles.
 const { groupByExpansion, guildTotals } = await import('../js/guild.js');
@@ -438,8 +541,8 @@ const thisYear = new Date().getFullYear();
 check('dates: no year for this year', !fmtDay(new Date(thisYear, 2, 5).getTime()).includes(String(thisYear)));
 check('dates: year for other years', fmtDay(new Date(2019, 7, 27).getTime()).includes('2019'));
 
-const g1 = parseGuildLink('https://classic.warcraftlogs.com/guild/id/123456');
-check('guild link: by id', g1?.host === 'classic.warcraftlogs.com' && g1.guild.id === 123456, JSON.stringify(g1));
+const g1 = parseGuildLink('https://forever.warcraftlogs.com/guild/id/123456');
+check('guild link: by id', g1?.host === 'forever.warcraftlogs.com' && g1.guild.id === 123456, JSON.stringify(g1));
 const g2 = parseGuildLink('https://classic.warcraftlogs.com/guild/us/mirage-raceway/Fable%20Hub');
 check('guild link: by name', g2?.guild.region === 'us' && g2.guild.server === 'mirage-raceway' && g2.guild.name === 'Fable Hub', JSON.stringify(g2));
 check('guild link: other tabs', parseGuildLink('classic.warcraftlogs.com/guild/reports-list/987')?.guild.id === 987);
@@ -540,7 +643,7 @@ const ups = specUptimes(SPEC_MODULES['Warlock-Demonology'], { debuffs: { data: {
 check('uptimes: combined names', ups.length === 1 && Math.abs(ups[0].uptime - 0.85) < 1e-9 && ups[0].label === 'Corruption / Doom' && ups[0].abilityId === 172, JSON.stringify(ups));
 const mageUps = specUptimes(SPEC_MODULES['Mage-Frost'], { buffs: { auras: [{ name: 'Invocation', totalUptime: 50000 }] }, debuffs: { auras: [{ name: 'Nether Tempest', totalUptime: 200000 }] } }, 100000);
 check('uptimes: talents only when taken, capped', mageUps.map((u) => u.label).join() === 'Nether Tempest,Invocation' && mageUps[0].uptime === 1 && mageUps[1].uptime === 0.5, JSON.stringify(mageUps));
-const known = ['DeathKnight', 'Druid', 'Hunter', 'Mage', 'Monk', 'Paladin', 'Priest', 'Rogue', 'Shaman', 'Warlock', 'Warrior'];
+const known = ['Druid', 'Hunter', 'Mage', 'Paladin', 'Priest', 'Rogue', 'Shaman', 'Warlock', 'Warrior'];
 check('spec modules: keys are Class-Spec', Object.keys(SPEC_MODULES).every((k) => known.includes(k.split('-')[0]) && k.split('-')[1]));
 check('spec modules: well formed', Object.values(SPEC_MODULES).flat().every((c) => ['buff', 'debuff'].includes(c.kind) && c.names.length && c.target > 0 && c.target <= 1 && c.tip));
 const pu = analyzePlayer({
@@ -581,7 +684,7 @@ check('compare default: single pull', defaultComparison([cmpPulls[0]], cmpPulls[
 
 const clk = buildLookups({ masterData: {
   actors: [1, 2, 3, 4].map((id) => ({ id, name: `P${id}`, type: 'Player', subType: 'Mage' })),
-  abilities: [{ gameID: 32182, name: 'Heroism' }, { gameID: 2825, name: 'Bloodlust' }, { gameID: 64843, name: 'Divine Hymn' }],
+  abilities: [{ gameID: 740, name: 'Tranquility' }, { gameID: 871, name: 'Rallying Cry' }, { gameID: 64843, name: 'Divine Hymn' }],
 } });
 const cDetail = (rows) => ({ damage: { entries: rows.map(([id, total]) => ({ id, total, icon: 'Mage-Frost', activeTime: 90000 })) }, healing: null,
   interrupts: [], combatants: [], potions: [] });
@@ -589,8 +692,8 @@ const fA = { id: 10, name: 'Nobody', kill: false, fightPercentage: 20, startTime
 const fB = { id: 11, name: 'Nobody', kill: true, startTime: 200000, endTime: 300000, friendlyPlayers: [1, 2, 4] };
 const cInfo = () => ({ spec: 'Frost', classSpec: 'Mage-Frost', role: 'dps' });
 const cdCasts = [
-  { type: 'cast', sourceID: 1, abilityGameID: 32182, timestamp: 1000 },
-  { type: 'cast', sourceID: 1, abilityGameID: 2825, timestamp: 201000 },
+  { type: 'cast', sourceID: 1, abilityGameID: 871, timestamp: 1000 },
+  { type: 'cast', sourceID: 1, abilityGameID: 871, timestamp: 201000 },
   { type: 'cast', sourceID: 2, abilityGameID: 64843, timestamp: 260000 },
   { type: 'cast', sourceID: 2, abilityGameID: 64843, timestamp: 262000 },   // channel ticks: the same use
   { type: 'cast', sourceID: 2, abilityGameID: 64843, timestamp: 264000 },
@@ -606,7 +709,8 @@ const sRez = summarizePull({ fight: fA, deaths: [{ targetID: 1, timestamp: 20000
 check('compare: died twice is measured over the whole pull', Math.abs(sRez.players.get('P1-').dps - 1e6) < 1e-6);
 check('compare: swaps', cmpRes.swappedIn.join() === '4' && cmpRes.swappedOut.join() === '3');
 check('compare: died in both', cmpRes.diedBoth.join() === 'P2-');
-check('compare: lust effects merged, per pull', cmpRes.cooldowns.find((x) => x.name === 'Bloodlust').a.length === 1 && cmpRes.cooldowns.find((x) => x.name === 'Bloodlust').b.length === 1
+check('compare: cooldowns per pull, channel ticks one use', cmpRes.cooldowns.find((x) => x.name === 'Rallying Cry').a.length === 1 && cmpRes.cooldowns.find((x) => x.name === 'Rallying Cry').b.length === 1
+  && !cmpRes.cooldowns.some((x) => x.name === 'Tranquility')
   && cmpRes.cooldowns.find((x) => x.name === 'Divine Hymn').a.length === 0 && cmpRes.cooldowns.find((x) => x.name === 'Divine Hymn').b[0].at === 60000 && cmpRes.cooldowns.find((x) => x.name === 'Divine Hymn').b.length === 1 && !('lastTick' in cmpRes.cooldowns[0].a[0]), JSON.stringify(cmpRes.cooldowns));
 const { halfRaidDownAt } = await import('../js/analysis.js');
 // Battle res: player 1 dies three times, but half of a 4-player raid is only down once 2 different players have died.

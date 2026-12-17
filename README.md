@@ -1,13 +1,13 @@
 # FableLogs
 
-A static HTML5 site: paste a Warcraft Logs report link and get a plain-language summary of the raid.
+A static HTML5 site: paste a WoW: Forever Warcraft Logs report link and get a plain-language summary of the raid.
 
 - **Report summary:** kills and wipes per boss, best wipe %, who died most, who died first on wipes, most common killing blows.
 - **Per pull:** what happened, how the wipe started, and a recap of each death built from the 10 seconds before it
   (one-shot, single big hit, burst, worn down, fall damage, no healing, repeated hits from the same ability, melee from a boss).
-- **Prep:** missing flask, food and potions; interrupts and dispels; damage and healing done.
-- **Raid prep & gear:** flask, food and pre-pot rates for each player across the night, potions used, missing enchants,
-  average item level, and a gear grid with Wowhead tooltips.
+- **Prep:** missing flask and food; interrupts and dispels; damage and healing done.
+- **Raid prep & gear:** flask and food rates for each player across the night, average item level, and a gear grid
+  with Wowhead tooltips.
 - **Kudos:** per pull (top damage and healing, most interrupts and dispels, always casting, top parses, fully prepared,
   deathless kill or last standing) and for the night (never died, last standing most often, night-wide totals).
 - **Guilds:** paste a guild link (`/guild/id/123` or `/guild/us/server/Name`) for a raid progress gallery (boss
@@ -15,25 +15,40 @@ A static HTML5 site: paste a Warcraft Logs report link and get a plain-language 
   wipes to kill, fastest kills), raid-night trends, and a roster (members, attendance, raiding/lapsed status, class
   make-up). The latest tier always loads (at most 25 logs); older history loads only while under 60% of your hourly
   API budget and fills in over later visits, since each log's pulls are cached once fetched.
-- **Per player:** active time, major cooldowns used vs. possible, overhealing, parse percentile, cast counts,
-  buff and DoT uptimes for each spec, and a ranked list of tips. Click any player on a pull page.
-- **Mechanics:** avoidable damage per boss (who was hit by what, with how to avoid it) and enemy casts that should have
-  been interrupted, for MoP raid bosses. Hand-picked ability lists in `js/mechanics.js`, matched by name.
-- **Raid buffs & debuffs:** which of the eight MoP raid buffs everyone had at the pull, who could have brought a missing
-  one, and uptime of Weakened Armor, Physical Vulnerability, magic vulnerability and Weakened Blows on the boss.
+- **Per player:** active time, overhealing, parse percentile, cast counts, and a ranked list of tips. Click any player
+  on a pull page.
 - **Progression charts:** fight left at the end of each pull, per boss tonight and across nights on the guild page.
 - **Player trends:** pick anyone on the guild page's raid team or roster for their last 4–12 raid nights: average
   parse per night, deaths and avoidable hits per pull (older half vs newer half), and parse by boss night by night.
 - **Compare two pulls:** any two pulls of a boss, in the same log or across logs (paste the other log on a pull page),
-  side by side: outcome, deaths, avoidable hits, interrupts, raid cooldown timings, per-player output per second
-  alive with the biggest drops first, roster and buff changes, plus boss health and raid DPS over time on a shared
-  time axis.
+  side by side: outcome, deaths, per-player output per second alive with the biggest drops first, roster changes, plus
+  boss health and raid DPS over time on a shared time axis.
 
 Run the rule tests by serving the folder and opening `/tests/analysis.html`.
 To see the UI without a Warcraft Logs client, open `/tests/preview.html`. It serves a made-up raid night through a stubbed API
 (add `?debug` to list each query). `/tests/phone.html#<preview path>` shows it at phone width.
 
-Built for Mists of Pandaria Classic (`classic.warcraftlogs.com`). Links from other Warcraft Logs sites also load, but the consumable lists are MoP-only.
+Built for WoW: Forever (`forever.warcraftlogs.com`); a bare report code is looked up there. It used to be built for
+Mists of Pandaria Classic; that version is in the git history.
+
+### Waiting on real Forever logs
+
+Some features need lists of game names (potions, raid buffs and debuffs, class cooldowns, spec uptimes, boss
+mechanics, enchantable slots). Forever's names haven't been checked against a real log yet, so those lists are empty
+and their sections stay hidden; the code behind them is kept and tested. Fill a list in from what **Show raw API data**
+shows on a real log and its section appears:
+
+| List | File |
+| --- | --- |
+| Potions | `js/game.js` (`POTIONS`) |
+| Raid buffs and debuffs | `js/buffs.js` |
+| Class cooldowns | `js/cooldowns.js` (per player) and `js/compare.js` (`RAID_COOLDOWNS`, raid-wide) |
+| Buff and DoT uptimes per spec | `js/specs/index.js` |
+| Avoidable damage and interrupts per boss | `js/mechanics.js` |
+| Slots to enchant | `js/prep.js` (`ENCHANT_SLOTS`) |
+
+Flask and food checks are still on, using the MoP-era name rules in `js/game.js`. They haven't been checked against a
+real Forever log either, so confirm them first.
 
 ## Setup
 
@@ -69,7 +84,7 @@ published; `tests/` is left out because the preview page writes a fake login tok
 | `js/auth.js` | PKCE login and token storage |
 | `js/api.js` | Link parsing, GraphQL queries, paging, caching |
 | `js/analysis.js` | Rules that turn events into findings (no DOM, no network) |
-| `js/mop.js` | MoP potion names, flask and food detection, class colours |
+| `js/game.js` | Forever potion names, flask and food detection, class colours |
 | `js/cooldowns.js` | Major cooldowns per class and spec, and role detection |
 | `js/guild.js` | Guild synopsis: progression, raid-night trends, roster and attendance |
 | `js/items.js` | Item names from Wowhead tooltip data, cached and filled in after render |

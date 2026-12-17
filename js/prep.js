@@ -1,5 +1,6 @@
 // Night-wide raid prep and gear overview, built from every pull's CombatantInfo and potion casts. Pure.
 import { consumables } from './analysis.js';
+import { tracksPotions } from './game.js';
 
 // Inventory slot indexes as they appear in CombatantInfo gear (0-based).
 export const SLOT_NAMES = [
@@ -7,13 +8,17 @@ export const SLOT_NAMES = [
   'Ring 1', 'Ring 2', 'Trinket 1', 'Trinket 2', 'Back', 'Main hand', 'Off hand', 'Ranged', 'Tabard',
 ];
 
-// Slots everyone can enchant in MoP. Rings are enchanter-only and heads have no enchants, so neither is judged.
-export const ENCHANT_SLOTS = [2, 4, 6, 7, 8, 9, 14, 15, 16];
-// Shirt, ranged (gone in MoP) and tabard don't count toward item level.
-const SKIP_ILVL = new Set([3, 17, 18]);
-const ILVL_SLOTS = 16;
+// Slots everyone is expected to enchant, as indexes into SLOT_NAMES. Which slots can be enchanted in WoW: Forever
+// (and with what) hasn't been checked against a real log yet, so the list starts empty and enchants aren't judged.
+// e.g. [4, 8, 9, 14, 15] would be chest, wrist, hands, back and main hand.
+export const ENCHANT_SLOTS = [];
+export const tracksEnchants = () => ENCHANT_SLOTS.length > 0;
+// Shirt and tabard don't count toward item level. Forever keeps the ranged slot (bows, guns, wands, relics), so it
+// counts, making 17 slots. Not yet checked against a real log's item levels.
+const SKIP_ILVL = new Set([3, 18]);
+const ILVL_SLOTS = 17;
 
-// Takes normalized gear (already without shirt, ranged and tabard).
+// Takes normalized gear (already without shirt and tabard).
 function itemLevel(gear) {
   const bySlot = new Map(gear.map((g) => [g.slot, g]));
   let total = 0;
@@ -74,7 +79,7 @@ export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
       info: p.info,
       flaskPct: pct(p.flask, p.info),
       foodPct: pct(p.food, p.info),
-      prePotPct: pct(p.prePot, p.pulls),
+      prePotPct: tracksPotions() ? pct(p.prePot, p.pulls) : null,
       flaskMissed: p.info - p.flask,
       foodMissed: p.info - p.food,
       combatPots: p.combatPots,
@@ -97,6 +102,8 @@ export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
 
   return {
     players,
+    tracksPotions: tracksPotions(),
+    tracksEnchants: tracksEnchants(),
     hasInfo: withInfo.length > 0,
     hasGear: players.some((p) => p.gear.length),
     avgIlvl: ilvls.length ? ilvls.reduce((a, b) => a + b, 0) / ilvls.length : null,

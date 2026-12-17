@@ -1,4 +1,4 @@
-// Boss mechanics for MoP raids: damage that a good pull takes none of, and enemy casts that should be interrupted.
+// Boss mechanics: damage that a good pull takes none of, and enemy casts that should be interrupted.
 // Hand-written and matched by ability name, keyed by the boss name as Warcraft Logs writes it. An ability whose
 // name never appears in the log is left out of the results rather than reported as dodged, so a wrong or missing
 // name here can't claim the raid did well.
@@ -6,88 +6,14 @@
 // interrupt: { name, tip? }            casts by enemies that should never go off.
 import { fmtNum, halfRaidDownAt } from './analysis.js';
 
-const SPREAD = 'Spread out or move away from it.';
-const POOL = 'Move out of it straight away; it keeps ticking while you stand in it.';
-const FRONTAL = 'A frontal cone: only the tank should be in front of the boss.';
+// WoW: Forever's raids (Hyjal Summit, Barrow Deeps, Onyxia's Lair and so on) haven't been checked against real logs
+// yet, so the list starts empty and the Mechanics sections stay hidden until a boss has one. Boss and ability names
+// have to be exactly as Warcraft Logs writes them (Settings › Show raw API data), e.g.:
+//   'Onyxia': { avoid: [{ name: 'Flame Breath', tip: 'A frontal cone: only the tank should be in front.', tanksOk: true }] },
+export const BOSS_MECHANICS = {};
 
-export const BOSS_MECHANICS = {
-  // ---------- Mogu'shan Vaults ----------
-  'Feng the Accursed': { avoid: [{ name: 'Lightning Fists', tip: 'Move out of the line in front of Feng.' }] },
-  'The Spirit Kings': {
-    avoid: [{ name: 'Annihilate', tip: 'Qiang\'s frontal: get out of the line.' }, { name: 'Volley', tip: 'Subetai\'s cone: stand behind or to the side.' }],
-  },
-  'Will of the Emperor': { avoid: [{ name: 'Devastating Arc', tip: FRONTAL, tanksOk: true }] },
-
-  // ---------- Heart of Fear ----------
-  "Imperial Vizier Zor'lok": { avoid: [{ name: 'Sonic Ring', tip: 'Dodge the rings as they pass.' }, { name: 'Sonic Pulse', tip: 'Dodge the pulses.' }] },
-  "Blade Lord Ta'yak": { avoid: [{ name: 'Blade Tempest', tip: 'Run out as soon as it starts.' }] },
-  Garalon: { avoid: [{ name: 'Crush', tip: 'Don\'t stand under Garalon.', tanksOk: true }] },
-  "Wind Lord Mel'jarak": { avoid: [{ name: 'Whirling Blade', tip: 'Step out of the blade\'s path.' }] },
-  "Amber-Shaper Un'sok": {
-    avoid: [{ name: 'Burning Amber', tip: POOL }],
-    interrupt: [{ name: 'Amber Explosion', tip: 'Mutated players and the boss\'s Amber Explosion must be interrupted.' }],
-  },
-
-  // ---------- Terrace of Endless Spring ----------
-  'Protectors of the Endless': { avoid: [{ name: 'Defiled Ground', tip: POOL }], interrupt: [{ name: 'Water Bolt' }] },
-  'Sha of Fear': { avoid: [{ name: 'Breath of Fear', tip: 'Stand in the Wall of Light when the breath comes.' }] },
-
-  // ---------- Throne of Thunder ----------
-  "Jin'rokh the Breaker": { avoid: [{ name: 'Focused Lightning', tip: 'Kite the orb into a conductive pool, away from the raid.' }] },
-  Horridon: {
-    avoid: [{ name: 'Sand Trap', tip: POOL }, { name: 'Living Poison', tip: POOL }, { name: 'Lightning Nova', tip: 'Move away from the Lightning Nova totem.' }],
-    interrupt: [{ name: 'Dino-Mending', tip: 'The Farraki and Gurubashi healers must not heal Horridon\'s dinomancers.' }, { name: 'Venom Bolt Volley' }],
-  },
-  'Council of Elders': { avoid: [{ name: 'Quicksand', tip: POOL }] },
-  Tortos: { avoid: [{ name: 'Rockfall', tip: 'Dodge the falling rocks.' }, { name: 'Spinning Shell', tip: 'Stay clear of spinning turtles.' }] },
-  Megaera: { avoid: [{ name: 'Cinders', tip: POOL }, { name: 'Icy Ground', tip: POOL }] },
-  Durumu: {
-    avoid: [{ name: 'Lingering Gaze', tip: POOL }, { name: 'Disintegration Beam', tip: 'Stay ahead of the beam and out of the maze.' }],
-  },
-  'Dark Animus': { avoid: [{ name: 'Crimson Wake', tip: 'Kite the Crimson Wake away from the raid.' }] },
-  'Iron Qon': { avoid: [{ name: 'Burning Cinders', tip: POOL }, { name: 'Frozen Blood', tip: POOL }] },
-  'Twin Consorts': { avoid: [{ name: 'Flames of Passion', tip: 'Stay out of Suen\'s charge path and its fire.' }, { name: 'Cosmic Barrage', tip: 'Dodge the stars.' }] },
-  'Lei Shen': {
-    avoid: [{ name: 'Crashing Thunder', tip: POOL }, { name: 'Thunderstruck', tip: 'Move away from the targeted spot.' }, { name: 'Lightning Whip', tip: 'Get out of the whip\'s line.' }],
-  },
-
-  // ---------- Siege of Orgrimmar ----------
-  Immerseus: { avoid: [{ name: 'Swirl', tip: 'Dodge the swirling water.' }, { name: 'Sha Pool', tip: POOL }] },
-  'Fallen Protectors': { avoid: [{ name: 'Corrupted Brew', tip: 'Move away from where the brew lands.' }, { name: 'Noxious Poison', tip: POOL }] },
-  Norushen: { avoid: [{ name: 'Residual Corruption', tip: 'Don\'t walk through the corruption pools.' }] },
-  'Sha of Pride': { avoid: [{ name: 'Self-Reflection', tip: 'Move away from where the reflections spawn.' }] },
-  Galakras: {
-    avoid: [{ name: 'Muzzle Spray', tip: 'Stay out of the cone.' }],
-    interrupt: [{ name: 'Chain Heal', tip: 'The Dragonmaw Tidal Shamans\' heals must be interrupted.' }],
-  },
-  'Iron Juggernaut': {
-    avoid: [{ name: 'Borer Drill', tip: 'Move off the drills.' }, { name: 'Cutter Laser', tip: 'Stay away from the laser\'s target.' }, { name: 'Explosive Tar', tip: POOL }],
-  },
-  "Kor'kron Dark Shaman": { avoid: [{ name: 'Foul Stream', tip: 'Stay out of the stream\'s line.' }, { name: 'Falling Ash', tip: 'Dodge the falling ash.' }] },
-  'General Nazgrim': {
-    avoid: [{ name: 'Ravager', tip: 'Move away from the Ravager.' }, { name: 'Heroic Shockwave', tip: SPREAD }, { name: 'Aftershock', tip: 'Dodge the aftershocks.' }],
-    interrupt: [{ name: 'Empowered Chain Heal', tip: 'Kor\'kron Warshamans\' heals must be interrupted.' }, { name: 'Earth Shield' }, { name: 'Arcane Shock' }],
-  },
-  Malkorok: { avoid: [{ name: "Breath of Y'Shaarj", tip: FRONTAL, tanksOk: true }] },
-  'Thok the Bloodthirsty': {
-    avoid: [
-      { name: 'Fearsome Roar', tip: FRONTAL, tanksOk: true },
-      { name: 'Acid Breath', tip: FRONTAL, tanksOk: true },
-      { name: 'Freezing Breath', tip: FRONTAL, tanksOk: true },
-      { name: 'Scorching Breath', tip: FRONTAL, tanksOk: true },
-    ],
-  },
-  'Paragons of the Klaxxi': { avoid: [{ name: 'Fiery Edge', tip: 'Don\'t cross the fiery lines between players.' }] },
-  'Garrosh Hellscream': {
-    avoid: [
-      { name: 'Desecrated', tip: POOL },
-      { name: 'Iron Star Impact', tip: 'Get out of the Iron Star\'s path.' },
-      { name: 'Whirling Corruption', tip: 'Move away from Garrosh while he whirls.' },
-      { name: 'Empowered Whirling Corruption', tip: 'Move away from Garrosh while he whirls.' },
-    ],
-    interrupt: [{ name: 'Chain Heal', tip: 'Farseer Wolf Riders\' heals must be interrupted.' }, { name: 'Chain Lightning' }],
-  },
-};
+// True once any boss has a list, so pages know whether to mention mechanics at all.
+export const hasMechanics = () => Object.keys(BOSS_MECHANICS).length > 0;
 
 export function mechanicsFor(bossName) {
   const m = BOSS_MECHANICS[bossName];

@@ -7,14 +7,14 @@ import {
   fetchGuild, fetchGuildReportList, fetchReportFights, fetchGuildAttendance, fetchGuildMembers, fetchZoneInfo, fetchZoneExpansions, fetchTeamSpecs, bossImage, zoneImage, specIcon, guildCachePrefix,
   fetchMechanicEvents, fetchEnemyDebuffs, fetchPlayerAuras, fetchRaidBuffEvents, fetchNamedCasts, fetchFightGraphs, fetchReportRankings, overBudget, clearReportCache,
 } from './api.js';
-import { mechanicsFor, trackedNames, analyzeMechanics, nightMechanics } from './mechanics.js';
+import { mechanicsFor, trackedNames, analyzeMechanics, nightMechanics, hasMechanics } from './mechanics.js';
 import { buffCoverage, debuffCoverage, nightBuffCoverage } from './buffs.js';
 import { progressChart, lineChart, nightsChart } from './charts.js';
 import { nightStats, playerTrend } from './trend.js';
 import { raidDps, bossHealth } from './timeline.js';
 import { RAID_COOLDOWNS, summarizePull, comparePulls, defaultComparison } from './compare.js';
 import { SPEC_MODULES } from './specs/index.js';
-import { prepOverview, SLOT_NAMES, ENCHANT_SLOTS } from './prep.js';
+import { prepOverview, SLOT_NAMES, ENCHANT_SLOTS, tracksEnchants } from './prep.js';
 import { fightKudos, reportKudos } from './kudos.js';
 import { summarizeGuild, buildRoster, buildRaidTeam, groupByExpansion, guildTotals } from './guild.js';
 import { analyzePlayer, analyzeNightPlayer, findEntry, findRanking, specOf } from './performance.js';
@@ -22,9 +22,9 @@ import {
   buildLookups, playerDeaths, summarizeReport, groupByRaid, analyzeFight, consumables, utility, throughput, raidPlayers,
   fmtTime, fmtDuration, fmtNum, fmtPct, fmtDay, remainingPct,
 } from './analysis.js';
-import { classColor } from './mop.js';
+import { classColor, tracksPotions } from './game.js';
 import { fillItemNames } from './items.js';
-import { roleOf } from './cooldowns.js';
+import { roleOf, tracksCooldowns } from './cooldowns.js';
 
 const $ = (sel) => document.querySelector(sel);
 const view = $('#view');
@@ -245,7 +245,7 @@ function renderHome() {
     <section class="hero">
       <h1>Why did we wipe?</h1>
       <p>Paste a Warcraft Logs report link above. FableLogs goes through every boss pull and explains, in plain words, why each player died,
-      what started each wipe, and who pulled without a flask, food or potion.</p>
+      what started each wipe, and who pulled without a flask or food.</p>
       <p>Paste a guild link instead for the guild's progression, raid-night trends and attendance.</p>
       ${getToken() ? '' : '<p><button id="hero-login">Connect Warcraft Logs</button> <span class="hint">You log in with your own Warcraft Logs account. Nothing is stored except in this browser.</span></p>'}
     </section>
@@ -427,24 +427,25 @@ function prepCard(prep, lk) {
   ].filter(Boolean).join(' · ');
   return `<section class="card"><h2>Raid prep &amp; gear</h2>
     <p>${summary}</p>
-    ${prep.issues.length ? `<ul class="issues">${prep.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '<p>Everyone was flasked, fed and enchanted all night.</p>'}
+    ${prep.issues.length ? `<ul class="issues">${prep.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
+      : `<p>Everyone was flasked${prep.tracksEnchants ? ', fed and enchanted' : ' and fed'} all night.</p>`}
     <table class="table prep"><thead><tr>
-      <th>Player</th><th class="num">ilvl</th><th>Flask</th><th>Food</th><th>Pre-pot</th><th class="num">Pots</th><th>Enchants</th><th>Gear</th>
+      <th>Player</th><th class="num">ilvl</th><th>Flask</th><th>Food</th>${prep.tracksPotions ? '<th>Pre-pot</th><th class="num">Pots</th>' : ''}${prep.tracksEnchants ? '<th>Enchants</th>' : ''}<th>Gear</th>
     </tr></thead><tbody>
     ${prep.players.map((p) => `<tr>
       <td>${playerTag(lk, p.pid)}</td>
       <td class="num">${p.ilvl ? p.ilvl.toFixed(1) : '?'}</td>
       ${rateCell(p.flaskPct, `${p.info - p.flaskMissed} of ${p.info} pulls`)}
       ${rateCell(p.foodPct, `${p.info - p.foodMissed} of ${p.info} pulls`)}
-      ${rateCell(p.prePotPct, `${Math.round((p.prePotPct || 0) * p.pulls)} of ${p.pulls} pulls`)}
-      <td class="num">${p.combatPots || ''}</td>
-      <td>${!p.gear.length ? '<span class="muted">?</span>' : p.missingEnchants.length
-        ? `<span class="no">Missing: ${esc(p.missingEnchants.join(', '))}</span>` : '<span class="yes">✓</span>'}</td>
+      ${prep.tracksPotions ? `${rateCell(p.prePotPct, `${Math.round((p.prePotPct || 0) * p.pulls)} of ${p.pulls} pulls`)}
+      <td class="num">${p.combatPots || ''}</td>` : ''}
+      ${prep.tracksEnchants ? `<td>${!p.gear.length ? '<span class="muted">?</span>' : p.missingEnchants.length
+        ? `<span class="no">Missing: ${esc(p.missingEnchants.join(', '))}</span>` : '<span class="yes">✓</span>'}</td>` : ''}
       <td>${p.gear.length ? `<details><summary>${p.gear.length} items</summary><div class="gear">${p.gear.map(gearIcon).join('')}</div></details>` : ''}</td>
     </tr>`).join('')}
     </tbody></table>
     <p class="hint">Flask and food are the share of pulls where the buff was up at the pull. Gear is from each player's last pull of the night.
-      Enchants are checked on shoulder, back, chest, wrist, hands, legs, feet and weapons. Rings (enchanters only) aren't judged.</p>
+      ${prep.tracksEnchants ? `Enchants are checked on ${esc(ENCHANT_SLOTS.map((s) => SLOT_NAMES[s].toLowerCase()).join(', '))}.` : ''}</p>
   </section>`;
 }
 
@@ -494,16 +495,17 @@ function consumablesCard(c, lk, err) {
   if (c.missingFlask.length) issues.push(`No flask: ${c.missingFlask.map((id) => playerTag(lk, id)).join(', ')}`);
   if (c.missingFood.length) issues.push(`No food buff: ${c.missingFood.map((id) => playerTag(lk, id)).join(', ')}`);
   if (c.noPotions.length) issues.push(`No potion at all: ${c.noPotions.map((id) => playerTag(lk, id)).join(', ')}`);
+  const pots = c.tracksPotions;
   return `<article class="card"><h2>Consumables</h2>
-    ${issues.length ? `<ul class="issues">${issues.map((i) => `<li>${i}</li>`).join('')}</ul>` : '<p>Everyone had a flask, food and a potion.</p>'}
+    ${issues.length ? `<ul class="issues">${issues.map((i) => `<li>${i}</li>`).join('')}</ul>` : `<p>Everyone had a flask, food${pots ? ' and a potion' : ''}.</p>`}
     <details><summary>Full table</summary>
-    <table class="table"><thead><tr><th>Player</th><th>Flask</th><th>Food</th><th>Pre-pot</th><th>Pots in fight</th></tr></thead><tbody>
+    <table class="table"><thead><tr><th>Player</th><th>Flask</th><th>Food</th>${pots ? '<th>Pre-pot</th><th>Pots in fight</th>' : ''}</tr></thead><tbody>
     ${c.rows.map((row) => `<tr><td>${playerTag(lk, row.pid)}</td>
       <td>${row.hasInfo ? (row.flask ? `${yes} <span class="muted">${esc(row.flask)}</span>` : no) : '<span class="muted">?</span>'}</td>
       <td>${row.hasInfo ? (row.food ? yes : no) : '<span class="muted">?</span>'}</td>
-      <td>${row.prePot ? yes : no}</td><td>${row.combatPots || ''}</td></tr>`).join('')}
+      ${pots ? `<td>${row.prePot ? yes : no}</td><td>${row.combatPots || ''}</td>` : ''}</tr>`).join('')}
     </tbody></table></details>
-    <p class="hint">Flask and food come from the buffs each player had at the pull. Potions are matched by name.</p>
+    <p class="hint">Flask and food come from the buffs each player had at the pull.${pots ? ' Potions are matched by name.' : ''}</p>
   </article>`;
 }
 
@@ -552,6 +554,8 @@ const meter = (pct, good, ok) => `<span class="meter"><span class="meter-fill ${
 
 function mechanicsFightHtml(ma, lk, r, fight) {
   if (!ma) {
+    // No boss has a list yet for this game: say nothing rather than repeat it on every pull.
+    if (!hasMechanics()) return '';
     return `<section class="card"><h2>Mechanics</h2><p class="muted">There's no mechanics list for ${esc(fight.name)} yet, so avoidable damage and interrupts aren't checked on this boss.</p></section>`;
   }
   const avoidRows = ma.avoid.map((a) => `<tr>
@@ -868,18 +872,16 @@ async function renderCompare(r) {
   const intRows = c.interrupts.map((x) => `<tr><td>${spellLink(x.a ? c.a.lk : c.b.lk, x.a?.abilityId ?? x.b?.abilityId, x.name)}</td>
     <td class="num">${x.a ? `${x.a.wentOff} went off · ${x.a.interrupted} stopped` : '–'}</td>
     <td class="num">${x.b ? `${x.b.wentOff} went off · ${x.b.interrupted} stopped` : '–'}</td></tr>`).join('');
-  // After the first lust the raid is sated for 10 minutes, so another cast in that time only reaches pets.
-  const satedNote = (name, list, x) => (name === 'Bloodlust' && list[0] !== x && x.at - list[0].at < 600_000 ? ' <span class="muted">(pets only: the raid is sated)</span>' : '');
-  const cdTimes = (name, list, s) => (list.length ? list.map((x) => `${fmtTime(x.at)} <span class="muted">${esc(s.lk.actor(x.pid)?.name || '')}</span>${satedNote(name, list, x)}`).join('<br>') : '<span class="no">not used</span>');
-  const cdRows = c.cooldowns.map((x) => `<tr><td>${esc(x.name)}</td><td>${cdTimes(x.name, x.a, c.a)}</td><td>${cdTimes(x.name, x.b, c.b)}</td></tr>`).join('');
+  const cdTimes = (list, s) => (list.length ? list.map((x) => `${fmtTime(x.at)} <span class="muted">${esc(s.lk.actor(x.pid)?.name || '')}</span>`).join('<br>') : '<span class="no">not used</span>');
+  const cdRows = c.cooldowns.map((x) => `<tr><td>${esc(x.name)}</td><td>${cdTimes(x.a, c.a)}</td><td>${cdTimes(x.b, c.b)}</td></tr>`).join('');
+  // Sections whose lists aren't written for the game yet (see mechanics.js and compare.js) are left out entirely.
   const mechanicsHtml = `
     ${avoidRows ? `<section class="card"><h2>Avoidable hits</h2><table class="table compare">${headRow('Ability')}<tbody>${avoidRows}</tbody></table></section>` : ''}
     ${intRows ? `<section class="card"><h2>Interrupts</h2><table class="table compare">${headRow('Enemy cast')}<tbody>${intRows}</tbody></table></section>` : ''}
-    <section class="card"><h2>Raid cooldowns</h2>
-      ${cdRows ? `<table class="table compare">${headRow('Cooldown')}<tbody>${cdRows}</tbody></table>` : '<p class="muted">No raid cooldowns or Bloodlust were cast in either pull.</p>'}
-      <p class="hint">Bloodlust, Heroism, Time Warp and Ancient Hysteria are shown together as Bloodlust.</p>
-    </section>
-    ${!avoidRows && !intRows && !(c.a.mech || c.b.mech) ? `<p class="hint">There's no mechanics list for ${esc(fa.name)} yet, so only cooldowns are compared.</p>` : ''}`;
+    ${RAID_COOLDOWNS.length ? `<section class="card"><h2>Raid cooldowns</h2>
+      ${cdRows ? `<table class="table compare">${headRow('Cooldown')}<tbody>${cdRows}</tbody></table>` : '<p class="muted">No raid cooldowns were cast in either pull.</p>'}
+    </section>` : ''}
+    ${hasMechanics() && !avoidRows && !intRows && !(c.a.mech || c.b.mech) ? `<p class="hint">There's no mechanics list for ${esc(fa.name)} yet${RAID_COOLDOWNS.length ? ', so only cooldowns are compared' : ''}.</p>` : ''}`;
 
   const out = (p) => (p ? fmtNum(p.role === 'healer' ? p.hps : p.dps) : '<span class="muted">–</span>');
   const playerRows = c.players.map((p) => `<tr>
@@ -888,12 +890,12 @@ async function renderCompare(r) {
     <td class="num">${p.a?.active != null ? `${Math.round(p.a.active * 100)}%` : '–'} → ${p.b?.active != null ? `${Math.round(p.b.active * 100)}%` : '–'}</td>
     <td class="num">${p.a ? (p.a.diedAt != null ? `<span class="no">${fmtTime(p.a.diedAt)}</span>` : '') : '<span class="muted">out</span>'}</td>
     <td class="num">${p.b ? (p.b.diedAt != null ? `<span class="no">${fmtTime(p.b.diedAt)}</span>` : '') : '<span class="muted">out</span>'}</td>
-    <td class="num">${p.a?.avoid ?? '–'} → ${p.b?.avoid ?? '–'}</td>
+    ${hasMechanics() ? `<td class="num">${p.a?.avoid ?? '–'} → ${p.b?.avoid ?? '–'}</td>` : ''}
   </tr>`).join('');
   const playersHtml = `<section class="card"><h2>Players</h2>
     <p class="hint">DPS (HPS for healers) per second alive in each pull, so an early death doesn't read as low output; the Died columns show the deaths. Biggest drop first. "out" means they weren't in that pull.</p>
     <table class="table compare players"><thead><tr><th>Player</th><th class="num">${A}</th><th class="num">${B}</th><th class="num">Change</th>
-      <th class="num">Active</th><th class="num">Died (A)</th><th class="num">Died (B)</th><th class="num">Avoidable hits</th></tr></thead>
+      <th class="num">Active</th><th class="num">Died (A)</th><th class="num">Died (B)</th>${hasMechanics() ? '<th class="num">Avoidable hits</th>' : ''}</tr></thead>
     <tbody>${playerRows}</tbody></table></section>`;
 
   const coverageRow = (label, va, vb) => `<tr><td>${esc(label)}</td><td>${va}</td><td>${vb}</td></tr>`;
@@ -913,7 +915,7 @@ async function renderCompare(r) {
       <li>${c.swappedIn.length || c.swappedOut.length
     ? `${c.swappedOut.length ? `Out: ${who(c.swappedOut, c.a)}. ` : ''}${c.swappedIn.length ? `In: ${who(c.swappedIn, c.b)}.` : ''}` : 'Same players in both pulls.'}</li>
       ${c.specChanges.map((s) => `<li>${playerTag(c.b.lk, s.pid)} changed spec: ${esc(s.from)} → ${esc(s.to)}.</li>`).join('')}
-      <li>No potion at all: ${c.a.noPotions.length} → ${c.b.noPotions.length}.</li>
+      ${tracksPotions() ? `<li>No potion at all: ${c.a.noPotions.length} → ${c.b.noPotions.length}.</li>` : ''}
     </ul>
     ${buffRows || debuffRows ? `<table class="table compare">${headRow('Buff or debuff')}<tbody>${buffRows}${debuffRows}</tbody></table>
       <p class="hint">Buffs are players who had it at the pull; debuffs are uptime on enemies.</p>` : ''}
@@ -923,7 +925,7 @@ async function renderCompare(r) {
     ${reportHeader(r, report, [{ label: `${esc(fa.name)} · ${crossLog ? `compare with ${esc(fmtDay(other.report.startTime))}` : 'compare'}` }])}
     ${tabbed('fl.tab.compare', [
     { id: 'overview', label: 'Overview', html: `${outcome}${timelineHtml}${deathsHtml}` },
-    { id: 'mechanics', label: 'Mechanics & cooldowns', html: mechanicsHtml },
+    { id: 'mechanics', label: RAID_COOLDOWNS.length ? 'Mechanics & cooldowns' : 'Mechanics', html: mechanicsHtml.trim() },
     { id: 'players', label: 'Players', html: playersHtml },
     { id: 'setup', label: 'Setup', html: setupHtml },
   ])}
@@ -988,7 +990,7 @@ function reportRosterHtml(report, lk, totals, s, r) {
 }
 
 // One player's gear, laid out like the character sheet: armour on the left, jewellery and weapons on the right.
-const GEAR_COLUMNS = [[0, 1, 2, 14, 4, 8, 9, 5], [6, 7, 10, 11, 12, 13, 15, 16]];
+const GEAR_COLUMNS = [[0, 1, 2, 14, 4, 8, 9, 5], [6, 7, 10, 11, 12, 13, 15, 16, 17]];
 
 function playerGearHtml(prepRow) {
   if (!prepRow?.gear.length) {
@@ -1008,10 +1010,10 @@ function playerGearHtml(prepRow) {
       <span class="gear-enchant">${enchant}</span>
     </li>`;
   };
-  // A two-hander leaves the off hand empty, which isn't a problem worth showing.
-  const shown = (slot) => bySlot.has(slot) || slot !== 16;
+  // A two-hander leaves the off hand empty, and not everyone carries a ranged item, so neither is shown when empty.
+  const shown = (slot) => bySlot.has(slot) || (slot !== 16 && slot !== 17);
   return `<section class="card"><h2>Gear <span class="muted">${prepRow.ilvl ? `· item level ${prepRow.ilvl.toFixed(1)}` : ''}</span></h2>
-    ${prepRow.missingEnchants.length ? `<p class="no">Missing enchants: ${esc(prepRow.missingEnchants.join(', '))}</p>` : '<p class="yes">Every enchantable slot is enchanted.</p>'}
+    ${!tracksEnchants() ? '' : prepRow.missingEnchants.length ? `<p class="no">Missing enchants: ${esc(prepRow.missingEnchants.join(', '))}</p>` : '<p class="yes">Every enchantable slot is enchanted.</p>'}
     <div class="gear-sheet">${GEAR_COLUMNS.map((col) => `<ul class="gear-list">${col.filter(shown).map(row).join('')}</ul>`).join('')}</div>
     <p class="hint">From their last pull of the night. Hover an item for its Wowhead tooltip with enchant and gems.</p>
   </section>`;
@@ -1170,15 +1172,15 @@ async function renderPlayer(r) {
       ${pa.tips.length ? `<ul class="tips">${pa.tips.map((t) => `<li class="tip ${t.level}"><span class="tip-icon">${TIP_ICONS[t.level]}</span><span>${esc(t.text)}</span></li>`).join('')}</ul>`
         : '<p class="muted">Nothing to flag.</p>'}
       ${pa.death ? `<p><a href="${href({ ...r, player: null })}" data-open-tab="deaths">See the death recap on the pull page →</a></p>` : ''}
-      ${pa.hasSpecModule ? '' : `<p class="hint">These are general checks. Buff and DoT uptime checks for ${esc(pa.spec || 'this spec')} ${esc(actor.subType || '')} aren't written yet.</p>`}
+      ${pa.hasSpecModule || !Object.keys(SPEC_MODULES).length ? '' : `<p class="hint">These are general checks. Buff and DoT uptime checks for ${esc(pa.spec || 'this spec')} ${esc(actor.subType || '')} aren't written yet.</p>`}
     </section>
     ${uptimesHtml(pa.uptimes, lk)}
-    <section class="grid2">
-      <article class="card"><h2>Cooldowns</h2>
+    <section class="${tracksCooldowns() ? 'grid2' : ''}">
+      ${tracksCooldowns() ? `<article class="card"><h2>Cooldowns</h2>
         ${cdRows ? `<table class="table cds"><thead><tr><th>Cooldown</th><th class="num">Used / possible</th><th>When</th></tr></thead><tbody>${cdRows}</tbody></table>
         <p class="hint">"Possible" assumes the cooldown was ready at the pull and used again as soon as it came back, while the player was alive.</p>`
         : '<p class="muted">No tracked cooldowns for this spec.</p>'}
-      </article>
+      </article>` : ''}
       <article class="card"><h2>Casts</h2>
         ${pa.abilities.length ? `<table class="table"><thead><tr><th>Ability</th><th class="num">Casts</th><th class="num">Per min</th></tr></thead><tbody>
         ${pa.abilities.slice(0, 25).map((a) => `<tr><td>${spellLink(lk, a.id, a.name)}</td><td class="num">${a.casts}</td><td class="num">${a.cpm.toFixed(1)}</td></tr>`).join('')}
@@ -1586,7 +1588,7 @@ async function renderGuildPlayer(r) {
     <td class="muted">${esc(n.zone)}</td>
     <td class="num">${n.pulls}</td><td class="num">${n.kills}</td>
     <td class="num ${n.deaths ? 'no' : ''}">${n.deaths}</td>
-    <td class="num">${n.avoid ?? '<span class="muted">–</span>'}</td>
+    ${hasMechanics() ? `<td class="num">${n.avoid ?? '<span class="muted">–</span>'}</td>` : ''}
     <td class="num">${parseBadge(n.avgParse)}</td><td class="num">${parseBadge(n.bestParse)}</td>
   </tr>`).join('');
 
@@ -1618,9 +1620,9 @@ async function renderGuildPlayer(r) {
     ${chart ? `<section class="card"><h2>Average parse per night</h2>${chart}<p class="hint">Pick a point for that night's breakdown.</p></section>` : ''}
     <section class="card"><h2>Raid nights</h2>
       <table class="table"><thead><tr><th>Date</th><th>Log</th><th>Raid</th><th class="num">Pulls</th><th class="num">Kills</th>
-        <th class="num">Deaths</th><th class="num">Avoidable hits</th><th class="num">Avg parse</th><th class="num">Best</th></tr></thead>
+        <th class="num">Deaths</th>${hasMechanics() ? '<th class="num">Avoidable hits</th>' : ''}<th class="num">Avg parse</th><th class="num">Best</th></tr></thead>
       <tbody>${nightRows}</tbody></table>
-      <p class="hint">Avoidable hits only count bosses with a mechanics list. Pick a log for that night's breakdown.</p>
+      <p class="hint">${hasMechanics() ? 'Avoidable hits only count bosses with a mechanics list. ' : ''}Pick a log for that night's breakdown.</p>
     </section>
     ${bossRows ? `<section class="card"><h2>Parse by boss</h2>
       <table class="table trend-bosses"><thead><tr><th>Boss</th>${t.nights.map((n) => `<th class="num">${esc(fmtDay(n.start))}</th>`).join('')}</tr></thead>

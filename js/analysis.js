@@ -1,5 +1,5 @@
 // Pure analysis over Warcraft Logs data. No DOM, no network: everything here takes plain objects.
-import { isFlask, isFood, isPotion, DPS_POTIONS } from './mop.js';
+import { isFlask, isFood, isPotion, isDpsPotion, tracksPotions } from './game.js';
 
 const MELEE = 1;
 const WINDOW_MS = 10_000;
@@ -337,7 +337,7 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
   const prePotCutoff = fight.startTime + 2000;
   const firstPotionEvent = new Map();
   for (const e of [...buffEvents].sort((x, y) => x.timestamp - y.timestamp)) {
-    if ((e.fight != null && e.fight !== fight.id) || !DPS_POTIONS.has(lk.abilityName(e.abilityGameID))) continue;
+    if ((e.fight != null && e.fight !== fight.id) || !isDpsPotion(lk.abilityName(e.abilityGameID))) continue;
     if (!firstPotionEvent.has(e.targetID)) firstPotionEvent.set(e.targetID, e);
   }
   const potionUpAtPull = (pid) => ['removebuff', 'refreshbuff'].includes(firstPotionEvent.get(pid)?.type);
@@ -349,8 +349,8 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
     const mine = potions.filter((p) => p.sourceID === pid && p.type === 'cast');
     const potName = (p) => lk.abilityName(p.abilityGameID);
     const prePot = auras.some((a) => isPotion(auraName(a, lk))) || potionUpAtPull(pid)
-      || mine.some((p) => p.timestamp <= prePotCutoff && DPS_POTIONS.has(potName(p)));
-    const combatPots = mine.filter((p) => p.timestamp > prePotCutoff && DPS_POTIONS.has(potName(p))).length;
+      || mine.some((p) => p.timestamp <= prePotCutoff && isDpsPotion(potName(p)));
+    const combatPots = mine.filter((p) => p.timestamp > prePotCutoff && isDpsPotion(potName(p))).length;
     return {
       pid,
       hasInfo: !!info,
@@ -358,7 +358,7 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
       food: !!food,
       prePot,
       combatPots,
-      otherPots: mine.filter((p) => !DPS_POTIONS.has(potName(p))).map(potName),
+      otherPots: mine.filter((p) => !isDpsPotion(potName(p))).map(potName),
     };
   });
   const withInfo = rows.filter((r) => r.hasInfo);
@@ -367,8 +367,10 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
     hasInfo: withInfo.length > 0,
     missingFlask: withInfo.filter((r) => !r.flask).map((r) => r.pid),
     missingFood: withInfo.filter((r) => !r.food).map((r) => r.pid),
+    // False while no potion names are known for the game (see game.js): then nobody is judged on potions.
+    tracksPotions: tracksPotions(),
     // A mana or healing potion still counts as having used one; healers drink mana potions instead of DPS ones.
-    noPotions: rows.filter((r) => !r.prePot && !r.combatPots && !r.otherPots.length).map((r) => r.pid),
+    noPotions: !tracksPotions() ? [] : rows.filter((r) => !r.prePot && !r.combatPots && !r.otherPots.length).map((r) => r.pid),
   };
 }
 

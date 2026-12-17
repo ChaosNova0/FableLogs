@@ -2,8 +2,8 @@
 import { CONFIG } from './config.js';
 import { getToken, logout } from './auth.js';
 import { cache } from './store.js';
-import { POTION_NAMES } from './mop.js';
-import { RAID_BUFF_NAMES } from './buffs.js';
+import { potionNames } from './game.js';
+import { raidBuffNames, RAID_DEBUFFS } from './buffs.js';
 
 export class AuthError extends Error {}
 
@@ -148,16 +148,18 @@ export function fetchDeaths(host, code, fightIDs) {
 
 // Everything a single-fight page needs besides death windows. Fields that fail come back null with an error.
 export async function fetchFightDetail(host, code, fight) {
-  const potionFilter = `ability.name in (${POTION_NAMES.map((n) => JSON.stringify(n)).join(', ')})`;
-  const query = `query ($code: String!, $f: [Int]!, $pf: String!) { reportData { report(code: $code) {
+  // With no potion names known there's nothing to filter on (an empty "in ()" isn't a valid filter), so potions are left out.
+  const pots = potionNames();
+  const query = `query ($code: String!, $f: [Int]!${pots.length ? ', $pf: String!' : ''}) { reportData { report(code: $code) {
     combatants: events(dataType: CombatantInfo, fightIDs: $f, limit: 10000) { data }
     interrupts: events(dataType: Interrupts, fightIDs: $f, limit: 10000) { data }
     dispels: events(dataType: Dispels, fightIDs: $f, limit: 10000) { data }
-    potions: events(dataType: Casts, fightIDs: $f, filterExpression: $pf, limit: 10000) { data }
+    ${pots.length ? 'potions: events(dataType: Casts, fightIDs: $f, filterExpression: $pf, limit: 10000) { data }' : ''}
     damage: table(dataType: DamageDone, fightIDs: $f)
     healing: table(dataType: Healing, fightIDs: $f)
   } } }`;
-  const { data, errors } = await gql(host, query, { code, f: [fight.id], pf: potionFilter }, { cacheKey: `${code}:fight:${fight.id}` });
+  const vars = pots.length ? { code, f: [fight.id], pf: nameFilter(pots) } : { code, f: [fight.id] };
+  const { data, errors } = await gql(host, query, vars, { cacheKey: `${code}:fight:${fight.id}:${namesKey(pots)}` });
   const r = data?.reportData?.report || {};
   const failed = (field) => errors.find((e) => e.path?.includes(field))?.message;
   return {
@@ -188,7 +190,7 @@ export async function fetchGuild(host, ref) {
   byId ? { id: ref.id } : { name: ref.name, slug: ref.server, region: ref.region },
   { cacheKey: byId ? `${guildCachePrefix(ref.id)}:info` : `guild-${ref.region}-${ref.server}-${ref.name}:info` });
   const guild = data?.guildData?.guild;
-  if (!guild) throw new Error('Guild not found on Warcraft Logs. Check the link, or whether the guild is on this site (classic, fresh, retail…).');
+  if (!guild) throw new Error('Guild not found on Warcraft Logs. Check the link, or whether the guild is on this site (forever, classic, fresh, retail…).');
   return guild;
 }
 
@@ -419,11 +421,13 @@ export async function fetchReportTotals(host, code, fightIDs) {
 // CombatantInfo (buffs and gear at each pull) and potion casts for the whole night. Null on failure.
 export async function fetchReportPrep(host, code, fightIDs) {
   try {
-    const pf = `ability.name in (${POTION_NAMES.map((n) => JSON.stringify(n)).join(', ')})`;
+    const pots = potionNames();
     const [combatants, potions] = await Promise.all([
       fetchAllEvents(host, code, { dataType: 'CombatantInfo', fightIDs }, `${code}:prep-ci:${fightIDs.join(',')}`),
-      fetchAllEvents(host, code, { dataType: 'Casts', fightIDs, filterExpression: pf }, `${code}:prep-pots:${fightIDs.join(',')}`)
-        .catch((err) => { if (err instanceof AuthError) throw err; return []; }),
+      pots.length
+        ? fetchAllEvents(host, code, { dataType: 'Casts', fightIDs, filterExpression: nameFilter(pots) }, `${code}:prep-pots:${fightIDs.join(',')}:${namesKey(pots)}`)
+          .catch((err) => { if (err instanceof AuthError) throw err; return []; })
+        : [],
     ]);
     return { combatants, potions };
   } catch (err) {
@@ -458,13 +462,16 @@ export function fetchPlayerCasts(host, code, fight, pid) {
 }
 
 const nameFilter = (names) => `ability.name in (${names.map((n) => JSON.stringify(n)).join(', ')})`;
+// Part of a cache key: which names a filtered query asked for, so a result cached before a game list changed (say,
+// potions added once they're seen in a real log) isn't reused as if it had looked for the new names too.
+const namesKey = (names) => [...names].sort().join('|');
 
 // Damage taken from the given avoidable abilities and enemy casts of the given interruptible ones, for any set of
 // pulls (filtered by name so only the relevant events come back). Returns { damage, casts }; empty lists on failure.
 export async function fetchMechanicEvents(host, code, fightIDs, { avoid = [], interrupt = [] }) {
   const ids = fightIDs.join(',');
   const get = (names, args, key) => (names.length
-    ? fetchAllEvents(host, code, { ...args, fightIDs, filterExpression: nameFilter(names) }, `${code}:${key}:${ids}:${names.length}`)
+    ? fetchAllEvents(host, code, { ...args, fightIDs, filterExpression: nameFilter(names) }, `${code}:${key}:${ids}:${namesKey(names)}`)
       .catch((err) => { if (err instanceof AuthError || err instanceof RateLimitError) throw err; return []; })
     : []);
   const [damage, casts] = await Promise.all([
@@ -477,9 +484,11 @@ export async function fetchMechanicEvents(host, code, fightIDs, { avoid = [], in
 // Raid buff and potion buff events (applies, refreshes, fades) for any set of pulls, to tell which buffs were up at
 // the pull (and who pre-potted) when the pull snapshot leaves them out. Empty on failure.
 export async function fetchRaidBuffEvents(host, code, fightIDs) {
+  const names = [...raidBuffNames(), ...potionNames()];
+  if (!names.length) return [];
   try {
-    return await fetchAllEvents(host, code, { dataType: 'Buffs', fightIDs, filterExpression: nameFilter([...RAID_BUFF_NAMES, ...POTION_NAMES]) },
-      `${code}:buffevents:${fightIDs.join(',')}`);
+    return await fetchAllEvents(host, code, { dataType: 'Buffs', fightIDs, filterExpression: nameFilter(names) },
+      `${code}:buffevents:${fightIDs.join(',')}:${namesKey(names)}`);
   } catch (err) {
     if (err instanceof AuthError || err instanceof RateLimitError) throw err;
     return [];
@@ -505,8 +514,9 @@ export async function fetchFightGraphs(host, code, fight) {
   }
 }
 
-// Casts of the given spells (raid cooldowns, Bloodlust) for any set of pulls, by name. Empty on failure.
+// Casts of the given spells (raid cooldowns) for any set of pulls, by name. Empty on failure or with no names.
 export async function fetchNamedCasts(host, code, fightIDs, names) {
+  if (!names.length) return [];
   try {
     return await fetchAllEvents(host, code, { dataType: 'Casts', fightIDs, filterExpression: nameFilter(names) },
       `${code}:namedcasts:${fightIDs.join(',')}:${[...names].sort().join('|')}`);
@@ -518,6 +528,7 @@ export async function fetchNamedCasts(host, code, fightIDs, names) {
 
 // Debuffs on enemies over one pull, for raid debuff coverage. Null on failure.
 export async function fetchEnemyDebuffs(host, code, fight) {
+  if (!RAID_DEBUFFS.length) return null;
   try {
     const { data } = await gql(host, `query ($code: String!, $f: [Int]!) { reportData { report(code: $code) {
       debuffs: table(dataType: Debuffs, hostilityType: Enemies, fightIDs: $f)

@@ -2,6 +2,7 @@
 import { raidPlayers, utility, fmtNum, fmtTime } from './analysis.js';
 import { specOf, allRankings } from './performance.js';
 import { roleOf } from './cooldowns.js';
+import { tracksPotions } from './game.js';
 
 function top(rows, value) {
   let best = null;
@@ -61,11 +62,13 @@ export function fightKudos({ fight, lk, detail, deaths, prep, rankings }) {
   }
 
   if (prep?.hasInfo) {
-    const ready = prep.rows.filter((r) => r.hasInfo && r.flask && r.food && (r.prePot || r.combatPots || r.otherPots.length));
+    // Potions only count once the game's potion names are known (game.js).
+    const pots = tracksPotions();
+    const ready = prep.rows.filter((r) => r.hasInfo && r.flask && r.food && (!pots || r.prePot || r.combatPots || r.otherPots.length));
     if (ready.length === players.length && ready.length > 0) {
-      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: [], text: 'Everyone had a flask, food and a potion' });
+      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: [], text: pots ? 'Everyone had a flask, food and a potion' : 'Everyone had a flask and food' });
     } else if (ready.length) {
-      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: ready.map((r) => r.pid), text: 'Flask, food and a potion' });
+      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: ready.map((r) => r.pid), text: pots ? 'Flask, food and a potion' : 'Flask and food' });
     }
   }
 

@@ -1,26 +1,27 @@
-// A fake 10-player MoP raid night, served by a stubbed fetch so the UI can be previewed without an API client.
-// Only used by tests/preview.html.
+// A fake 10-player WoW: Forever raid night, served by a stubbed fetch so the UI can be previewed without an API client.
+// Only used by tests/preview.html. Boss, ability and item names are made up (apart from Onyxia); real Forever logs
+// haven't been seen yet.
 
 const PLAYERS = [
   [1, 'Bulwark', 'Warrior', 'Protection'], [2, 'Ursoc', 'Druid', 'Guardian'],
-  [3, 'Lumen', 'Priest', 'Holy'], [4, 'Mistral', 'Monk', 'Mistweaver'], [5, 'Tidecall', 'Shaman', 'Restoration'],
+  [3, 'Lumen', 'Priest', 'Holy'], [4, 'Lightwell', 'Paladin', 'Holy'], [5, 'Tidecall', 'Shaman', 'Restoration'],
   [6, 'Frostbyte', 'Mage', 'Frost'], [7, 'Shank', 'Rogue', 'Combat'], [8, 'Quiver', 'Hunter', 'BeastMastery'],
-  [9, 'Hexxa', 'Warlock', 'Destruction'], [10, 'Rimeheart', 'DeathKnight', 'Frost'],
+  [9, 'Hexxa', 'Warlock', 'Destruction'], [10, 'Rageclaw', 'Warrior', 'Fury'],
 ];
-const ROLE = { Protection: 'tank', Guardian: 'tank', Holy: 'healer', Mistweaver: 'healer', Restoration: 'healer' };
+const ROLE = { Protection: 'tank', Guardian: 'tank', Holy: 'healer', Restoration: 'healer' };
 const ids = PLAYERS.map((p) => p[0]);
 
 const ABILITIES = [
   [1, 'Melee', 'ability_meleedamage.jpg'], [116, 'Frostbolt', 'spell_frost_frostbolt02.jpg'],
   [12472, 'Icy Veins', 'spell_frost_coldhearted.jpg'], [55342, 'Mirror Image', 'spell_magic_lesserinvisibilty.jpg'],
-  [116281, 'Cobalt Mine', 'inv_misc_gem_sapphire_01.jpg'], [130395, 'Jasper Chains', 'ability_warlock_fireandbrimstone.jpg'],
-  [115861, 'Overload', 'spell_shadow_unholyfrenzy.jpg'], [116157, 'Lightning Fists', 'ability_monk_flyingdragonkick.jpg'],
-  [116784, 'Wildfire Spark', 'spell_fire_felflamering.jpg'], [117558, 'Voodoo Doll', 'inv_misc_voodoodoll.jpg'],
-  [116161, 'Crossed Over', 'spell_shadow_soulgem.jpg'], [2061, 'Flash Heal', 'spell_holy_flashheal.jpg'],
-  [105691, 'Flask of the Warm Sun', 'trade_alchemy_potione6.jpg'], [104277, 'Well Fed', 'spell_misc_food.jpg'],
-  [105702, 'Potion of the Jade Serpent', 'trade_alchemy_potiond4.jpg'], [1766, 'Kick', 'ability_kick.jpg'],
-  [116835, 'Arcane Resonance', 'spell_arcane_arcane04.jpg'], [3, 'Falling', 'ability_rogue_quickrecovery.jpg'],
-  [122336, 'Sonic Ring', 'spell_nature_cyclone.jpg'], [1126, 'Mark of the Wild', 'spell_nature_regeneration.jpg'],
+  [116281, 'Grave Spike', 'inv_misc_gem_sapphire_01.jpg'], [130395, 'Binding Chains', 'ability_warlock_fireandbrimstone.jpg'],
+  [115861, 'Bone Nova', 'spell_shadow_unholyfrenzy.jpg'], [116157, 'Tomb Slam', 'ability_warrior_shockwave.jpg'],
+  [116784, 'Barrow Flame', 'spell_fire_felflamering.jpg'], [117558, 'Soul Leech', 'spell_shadow_lifedrain02.jpg'],
+  [116161, 'Wandering Spirit', 'spell_shadow_soulgem.jpg'], [2061, 'Flash Heal', 'spell_holy_flashheal.jpg'],
+  [105691, 'Flask of the Titans', 'inv_potion_62.jpg'], [104277, 'Well Fed', 'spell_misc_food.jpg'],
+  [105702, 'Mighty Rage Potion', 'inv_potion_41.jpg'], [1766, 'Kick', 'ability_kick.jpg'],
+  [116835, 'Shadow Bolt Volley', 'spell_shadow_shadowbolt.jpg'], [3, 'Falling', 'ability_rogue_quickrecovery.jpg'],
+  [122336, 'Deep Breath', 'spell_fire_selfdestruct.jpg'], [1126, 'Mark of the Wild', 'spell_nature_regeneration.jpg'],
   [21562, 'Power Word: Fortitude', 'spell_holy_wordfortitude.jpg'], [6673, 'Battle Shout', 'ability_warrior_battleshout.jpg'],
   [1459, 'Arcane Brilliance', 'spell_holy_magicalsentry.jpg'], [113742, "Swiftblade's Cunning", 'ability_rogue_slicedice.jpg'],
   [116956, 'Grace of Air', 'spell_nature_windfury.jpg'], [114239, 'Nether Tempest', 'spell_mage_nethertempest.jpg'],
@@ -32,11 +33,12 @@ const ABILITIES = [
 ];
 
 const BOSSES = {
-  1395: ['The Stone Guard', 100], 1390: ['Feng the Accursed', 101], 1434: ["Gara'jal the Spiritbinder", 102],
-  1507: ["Imperial Vizier Zor'lok", 103],
+  1395: ['Gravewarden Thal', 100], 1390: ['The Hollow Matron', 101], 1434: ['Bonecaller Ruul', 102],
+  1507: ['Onyxia', 103],
 };
-const MSV = { id: 1008, name: "Mogu'shan Vaults" };
-const HOF = { id: 1009, name: 'Heart of Fear' };
+// Named MSV and HOF from when this was a MoP fixture: the first raid and the second.
+const MSV = { id: 1008, name: 'Barrow Deeps' };
+const HOF = { id: 1009, name: "Onyxia's Lair" };
 const ZONE_OF = { 1395: MSV, 1390: MSV, 1434: MSV, 1507: HOF };
 
 // [encounterID, kill, durationSec, bossPct]. The last pull is in a second raid, to show raid grouping.
@@ -80,9 +82,9 @@ for (const f of FIGHTS) {
 }
 
 const gear = (pid, missing = []) => Array.from({ length: 19 }, (_, slot) => {
-  if (slot === 3 || slot === 17 || slot === 18 || (slot === 16 && [6, 9, 10].includes(pid))) return { id: 0, slot };
+  if (slot === 3 || slot === 18 || (slot === 16 && [6, 9, 10].includes(pid))) return { id: 0, slot };
   return { id: 86000 + slot * 10 + pid, slot, quality: slot === 1 && pid === 8 ? 3 : 4, icon: 'inv_helmet_96.jpg',
-    itemLevel: 489 + ((pid * 7 + slot * 3) % 14), permanentEnchant: missing.includes(slot) ? 0 : 4400 + slot, gems: [{ id: 76884, itemLevel: 1 }] };
+    itemLevel: 66 + ((pid * 7 + slot * 3) % 14), permanentEnchant: missing.includes(slot) ? 0 : 4400 + slot };
 });
 const MISSING = { 7: [6, 7], 9: [14] };
 const combatants = FIGHTS.flatMap((f) => ids.map((pid) => ({
@@ -104,7 +106,7 @@ function table(f, kind) {
   const secs = f ? (f.endTime - f.startTime) / 1000 : 1800;
   return {
     totalTime: secs * 1000,
-    entries: PLAYERS.filter(([, , , spec]) => (kind === 'heal' ? ROLE[spec] === 'healer' || spec === 'Mistweaver' : ROLE[spec] !== 'healer')).map(([id, name, cls, spec]) => {
+    entries: PLAYERS.filter(([, , , spec]) => (kind === 'heal' ? ROLE[spec] === 'healer' : ROLE[spec] !== 'healer')).map(([id, name, cls, spec]) => {
       const base = kind === 'heal' ? 85_000 + id * 4000 : ROLE[spec] === 'tank' ? 45_000 + id * 2000 : 120_000 + id * 6000;
       return { id, name, type: cls, icon: `${cls}-${spec}`, total: base * secs, activeTime: secs * 1000 * (0.78 + (id % 5) * 0.05),
         ...(kind === 'heal' ? { overheal: base * secs * (0.25 + id * 0.04) } : {}) };
@@ -127,15 +129,15 @@ const rankings = (f, code = '') => ({ data: [{ fightID: f.id, roles: { dps: { ch
   name, rankPercent: (id * 37 + f.id * 11 + code.length * 3 + (code.charCodeAt(code.length - 3) || 0) * 7) % 100, amount: 150_000 + id * 9000 + f.id * 2000 })) } } }] });
 
 const REPORT = {
-  code: 'PreviewReport0001', title: 'Mogu\'shan Vaults — Thursday', startTime: Date.UTC(2026, 9, 29, 9, 30), endTime: Date.UTC(2026, 9, 29, 12, 0),
-  zone: { id: 1008, name: "Mogu'shan Vaults" }, owner: { name: 'ChaosNova' }, guild: { name: 'Fable', server: { name: 'Mirage Raceway' } },
+  code: 'PreviewReport0001', title: 'Barrow Deeps — Thursday', startTime: Date.UTC(2026, 9, 29, 9, 30), endTime: Date.UTC(2026, 9, 29, 12, 0),
+  zone: { id: 1008, name: 'Barrow Deeps' }, owner: { name: 'ChaosNova' }, guild: { name: 'Fable', server: { name: 'Mirage Raceway' } },
   fights: FIGHTS,
   masterData: {
     actors: [
       ...PLAYERS.map(([id, name, cls]) => ({ id, gameID: 0, name, type: 'Player', subType: cls, server: 'Mirage Raceway' })),
-      { id: 100, name: 'Jasper Guardian', type: 'NPC', subType: 'Boss' }, { id: 101, name: 'Feng the Accursed', type: 'NPC', subType: 'Boss' },
-      { id: 102, name: "Gara'jal the Spiritbinder", type: 'NPC', subType: 'Boss' },
-      { id: 103, name: "Imperial Vizier Zor'lok", type: 'NPC', subType: 'Boss' },
+      { id: 100, name: 'Gravewarden Thal', type: 'NPC', subType: 'Boss' }, { id: 101, name: 'The Hollow Matron', type: 'NPC', subType: 'Boss' },
+      { id: 102, name: 'Bonecaller Ruul', type: 'NPC', subType: 'Boss' },
+      { id: 103, name: 'Onyxia', type: 'NPC', subType: 'Boss' },
     ],
     abilities: ABILITIES.map(([gameID, name, icon]) => ({ gameID, name, icon, type: 1 })),
   },
@@ -146,7 +148,7 @@ const fightsIn = (q) => {
   return m ? m[1].split(',').map(Number) : null;
 };
 
-// ---------- guild: eight raid nights of MSV progression, then Heart of Fear ----------
+// ---------- guild: eight raid nights of Barrow Deeps progression, then Onyxia's Lair ----------
 
 const GUILD = { id: 777, name: 'Fable', faction: { name: 'Alliance' }, server: { name: 'Mirage Raceway', slug: 'mirage-raceway', region: { slug: 'us' } } };
 // Per night: [encounterID, wipes, kill, killSeconds, bestWipePct]
@@ -181,7 +183,7 @@ const GUILD_REPORTS = NIGHT_PLAN.map((plan, n) => {
 }).reverse();
 const ATTENDANCE = GUILD_REPORTS.map((r, n) => ({
   code: r.code, startTime: r.startTime, zone: r.zone,
-  // n = 0 is the newest raid. Rimeheart stopped coming three raids ago, so shows as lapsed.
+  // n = 0 is the newest raid. Rageclaw stopped coming three raids ago, so shows as lapsed.
   players: PLAYERS.map(([id, name, cls]) => ({ name, type: cls, presence: (id === 9 && n % 3 === 0) ? 0 : (id === 5 && n % 4 === 1) ? 2 : (id === 10 && n < 3) ? 0 : 1 })),
 }));
 // Thirty older raids, so the 50-report window needs more than one 25-raid attendance page.
@@ -192,17 +194,17 @@ for (let n = 0; n < 30; n++) {
 }
 // Every boss in each raid, as worldData.zone.encounters returns them.
 const ZONE_ENCOUNTERS = {
-  1008: [[1395, 'The Stone Guard'], [1390, 'Feng the Accursed'], [1434, "Gara'jal the Spiritbinder"], [1436, 'The Spirit Kings'], [1500, 'Elegon'], [1407, 'Will of the Emperor']],
-  1009: [[1507, "Imperial Vizier Zor'lok"], [1504, "Blade Lord Ta'yak"], [1463, 'Garalon'], [1498, "Wind Lord Mel'jarak"], [1499, "Amber-Shaper Un'sok"], [1501, "Grand Empress Shek'zeer"]],
+  1008: [[1395, 'Gravewarden Thal'], [1390, 'The Hollow Matron'], [1434, 'Bonecaller Ruul'], [1436, 'The Drowned Host'], [1500, 'Mother of Barrows'], [1407, 'The Deep King']],
+  1009: [[1507, 'Onyxia']],
 };
 // Warcraft Logs class ids are alphabetical. Hexxa raids but isn't in the guild; three alts never raid.
-const CLASS_IDS = { DeathKnight: 1, Druid: 2, Hunter: 3, Mage: 4, Monk: 5, Paladin: 6, Priest: 7, Rogue: 8, Shaman: 9, Warlock: 10, Warrior: 11 };
-const CLASS_LIST = Object.entries(CLASS_IDS).map(([name, id]) => ({ id, name: name === 'DeathKnight' ? 'Death Knight' : name }));
+const CLASS_IDS = { Druid: 2, Hunter: 3, Mage: 4, Paladin: 6, Priest: 7, Rogue: 8, Shaman: 9, Warlock: 10, Warrior: 11 };
+const CLASS_LIST = Object.entries(CLASS_IDS).map(([name, id]) => ({ id, name }));
 const MEMBERS = [
-  ...PLAYERS.filter(([id]) => id !== 9).map(([id, name, cls]) => ({ id: 1000 + id, name, guildRank: id === 1 ? 0 : id <= 5 ? 1 : 3, classID: CLASS_IDS[cls], level: 90 })),
-  { id: 2001, name: 'Bulwarkalt', guildRank: 4, classID: CLASS_IDS.Paladin, level: 87 },
+  ...PLAYERS.filter(([id]) => id !== 9).map(([id, name, cls]) => ({ id: 1000 + id, name, guildRank: id === 1 ? 0 : id <= 5 ? 1 : 3, classID: CLASS_IDS[cls], level: 60 })),
+  { id: 2001, name: 'Bulwarkalt', guildRank: 4, classID: CLASS_IDS.Paladin, level: 58 },
   { id: 2002, name: 'Lumenbank', guildRank: 5, classID: CLASS_IDS.Priest, level: 1 },
-  { id: 2003, name: 'Oldfriend', guildRank: 3, classID: CLASS_IDS.Druid, level: 90 },
+  { id: 2003, name: 'Oldfriend', guildRank: 3, classID: CLASS_IDS.Druid, level: 60 },
 ];
 
 function respond(query, variables) {
@@ -220,7 +222,7 @@ function respond(query, variables) {
     const zones = [...query.matchAll(/z(\d+): zone/g)].map((m) => [`z${m[1]}`, {
       id: Number(m[1]), difficulties: [{ id: 3, name: 'Normal' }, { id: 4, name: 'Heroic' }],
       encounters: (ZONE_ENCOUNTERS[m[1]] || []).map(([id, name]) => ({ id, name })),
-      expansion: { id: 1004, name: 'Mists of Pandaria' },
+      expansion: { id: 1100, name: 'Forever' },
     }]);
     return { data: { worldData: Object.fromEntries(zones) } };
   }
@@ -282,7 +284,7 @@ function respond(query, variables) {
     return wrap({ rankings: { data: fights.flatMap((f) => rankings(f, variables.code).data) } });
   }
   if (query.includes('buffs: table(dataType: Buffs')) {
-    // One player's aura uptimes (ms): Frostbyte as a Nether Tempest / Invocation frost mage, Shank as combat.
+    // One player's aura uptimes (ms). Only asked for once a spec has checks (none yet for Forever).
     const span = fight.endTime - fight.startTime;
     const up = (name, share) => ({ name, guid: ABILITIES.find((a) => a[1] === name)?.[0] ?? 0, totalUptime: Math.round(span * share), totalUses: 3 });
     const buffs = { 6: [up('Invocation', 0.78)], 7: [up('Slice and Dice', 0.97)] }[variables.p] || [];
@@ -315,7 +317,7 @@ function respond(query, variables) {
     return wrap({ debuffs: { data: { auras: [up('Weakened Armor', 0.98), up('Physical Vulnerability', 0.62), up('Weakened Blows', 0.93)] } } });
   }
   if (query.includes('dataType: DamageTaken') && query.includes('filterExpression')) {
-    // Avoidable hits: Lightning Fists on Feng, Sonic Ring on Zor'lok.
+    // Avoidable hits: only asked for once a boss has a mechanics list (none yet for Forever).
     const want = fightsIn(query) || [];
     const hits = [];
     for (const f of FIGHTS.filter((x) => want.includes(x.id))) {
@@ -364,10 +366,10 @@ function respond(query, variables) {
 }
 
 const ITEM_NAMES = {
-  0: 'Helm of the Stonebound Guard', 1: "Amulet of Seven Curses", 2: "Spaulders of the Emperor's Rage", 4: 'Chestguard of Eternal Vigilance',
-  5: 'Girdle of Endless Spite', 6: 'Leggings of Imprisoned Will', 7: 'Sabatons of the Superior Being', 8: 'Bracers of Six Oxen',
-  9: 'Gauntlets of Undesired Gifts', 10: 'Ring of the Shado-Pan Assault', 11: 'Circuit of the Frail Soul', 12: 'Bottle of Infinite Stars',
-  13: 'Relic of Xuen', 14: 'Cloak of Overwhelming Corruption', 15: "Starshatter", 16: "Fan of Fiery Winds",
+  0: 'Barrowguard Helm', 1: 'Amulet of the Hollow', 2: "Gravewarden's Spaulders", 4: 'Chestguard of the Deep',
+  5: 'Girdle of Binding', 6: 'Leggings of the Drowned', 7: 'Boots of the Bonecaller', 8: 'Bracers of the Matron',
+  9: 'Gauntlets of Old Graves', 10: 'Band of the Barrow', 11: 'Ring of Whispers', 12: 'Talisman of Ashes',
+  13: 'Charm of the Deep', 14: 'Cloak of Dust', 15: 'Gravecleaver', 16: 'Ward of Bones', 17: 'Barrow Longbow',
 };
 
 export function installFixture() {
