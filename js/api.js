@@ -456,9 +456,11 @@ export async function fetchFightTables(host, code, fightIDs) {
   return out;
 }
 
-export function fetchPlayerCasts(host, code, fight, pid) {
-  return fetchAllEvents(host, code, { dataType: 'Casts', fightIDs: [fight.id], sourceID: pid },
-    `${code}:casts:${fight.id}:${pid}`);
+// Every friendly cast in one pull (players and pets; begincast and cast events), for the player page and its
+// rotation checks, which compare a player with the rest of the raid. One query per pull, however many players are
+// looked at, and cached like the rest.
+export function fetchFightCasts(host, code, fight) {
+  return fetchAllEvents(host, code, { dataType: 'Casts', fightIDs: [fight.id] }, `${code}:raidcasts:${fight.id}`);
 }
 
 const nameFilter = (names) => `ability.name in (${names.map((n) => JSON.stringify(n)).join(', ')})`;

@@ -782,6 +782,64 @@ const nc = nightsChart([{ label: 'a', value: 40, title: 'x' }, { label: 'b', val
 check('nights chart: gap breaks the line, escaping', (nc.match(/ M/g) || []).length + (nc.match(/d="M/g) || []).length === 2 && nc.includes('z&lt;') && nc.includes('href="#n"'), nc.slice(0, 300));
 check('nights chart: needs two values', nightsChart([{ label: 'a', value: 1, title: '' }, { label: 'b', value: null, title: '' }], { label: 'c' }) === '');
 
+// Rotation checks (rotation.js): need no game data, so they work for every spec.
+{
+  const { castGaps, opener, peerComparison, rotationTips } = await import('../js/rotation.js');
+  const fight = { id: 1, startTime: 0, endTime: 60000 };
+  const ev = (pid, s, ability, type = 'cast') => ({ timestamp: s * 1000, type, sourceID: pid, abilityGameID: ability });
+  const casts = [];
+  // Player 1: Frostbolt (2s cast) every 3s, but nothing from 20s to 35s. Player 2: same spec, more Frostbolts and
+  // Cone of Cold. Player 3: another class, casting all fight. Everyone stops 45–55s.
+  for (let s = 3; s < 60; s += 3) if (!(s >= 20 && s < 35) && !(s >= 45 && s < 55)) casts.push(ev(1, s - 2, 116, 'begincast'), ev(1, s, 116));
+  for (let s = 2; s < 60; s += 2) if (!(s >= 45 && s < 55)) casts.push(ev(2, s, s % 10 === 0 ? 120 : 116));
+  for (let s = 1; s < 60; s += 1.5) if (!(s >= 45 && s < 55)) casts.push(ev(3, s, 999));
+  const gaps = castGaps({ fight, pid: 1, casts, isPlayer: () => true });
+  const own = gaps.find((g) => g.from === 18000);
+  check('rotation: gap found between casts, measured from the end of the last cast', own && own.to === 34000 && !own.raidIdle && own.after === 116, JSON.stringify(gaps));
+  check('rotation: a gap the whole raid shares is marked', gaps.some((g) => g.from === 42000 && g.raidIdle), JSON.stringify(gaps));
+  check('rotation: begincast counts as busy (no gap inside a cast)', !gaps.some((g) => g.from > 0 && g.length < 5000));
+  const dead = castGaps({ fight, pid: 1, casts, deaths: [{ targetID: 1, timestamp: 20500 }], isPlayer: () => true });
+  check('rotation: no gaps after dying', dead.every((g) => g.to <= 20500), JSON.stringify(dead));
+
+  const o = opener({ fight, pid: 1, casts, pids: [1, 2, 3] });
+  check('rotation: opener uses begincast and the raid median', o.mine === 1000 && o.raidMedian === 1000, JSON.stringify(o));
+
+  check('rotation: no peers, no comparison', peerComparison({ fight, pid: 1, casts, peers: [] }) === null);
+  const nameOf = (id) => ({ 116: 'Frostbolt', 120: 'Cone of Cold', 10181: 'Frostbolt', 999: 'Sinister Strike' })[id];
+  const cmp = peerComparison({ fight, pid: 1, casts, peers: [{ pid: 2, output: 500 }], nameOf });
+  const cone = cmp.rows.find((x) => x.name === 'Cone of Cold');
+  check('rotation: peer rates per minute', cone && cone.mine === 0 && Math.abs(cone.best - 4) < 1e-9 && cmp.best.pid === 2, JSON.stringify(cmp));
+
+  const tips = rotationTips({ comparison: cmp, gaps, start: o, role: 'dps', spec: 'Frost Mage',
+    who: () => 'Glacia' });
+  check('rotation: tip for a spell never cast that the top same-spec player uses', tips.some((t) => t.text.startsWith('You never cast Cone of Cold. Glacia, the top Frost Mage')), JSON.stringify(tips));
+  check('rotation: tip for an own gap, not the shared one', tips.some((t) => t.text.startsWith('You cast nothing for 16 seconds (0:18–0:34) while most of the raid kept casting.')) && !tips.some((t) => t.text.includes('more gap')), JSON.stringify(tips));
+  check('rotation: healers get no rotation tips', !rotationTips({ comparison: cmp, gaps, start: { mine: 9000, raidMedian: 1500 }, role: 'healer', spec: 'x', who: String }).length);
+  check('rotation: a slow start is a tip', rotationTips({ comparison: null, gaps: [], start: { mine: 9000, raidMedian: 1500 }, role: 'dps', who: String })
+    .some((t) => t.text.startsWith('Your first cast came 0:09 into the pull; most of the raid had started by 0:02')));
+
+  // Ranks of one spell (different ids, same name) count as one spell.
+  const ranks = [];
+  for (let s = 2; s < 60; s += 2.5) ranks.push(ev(1, s, 116), ev(2, s, 10181));
+  const rankCmp = peerComparison({ fight, pid: 1, casts: ranks, peers: [{ pid: 2, output: 1 }], nameOf });
+  check('rotation: spell ranks are grouped by name', rankCmp.rows.length === 1 && rankCmp.rows[0].name === 'Frostbolt' && Math.abs(rankCmp.rows[0].mine - rankCmp.rows[0].best) < 1e-9, JSON.stringify(rankCmp));
+  check('rotation: no tips when ranks differ', !rotationTips({ comparison: rankCmp, role: 'dps', spec: 'Frost Mage', who: String }).length);
+  // A one-off (a racial) in a short pull: one cast is 1.5 a minute but not worth a tip.
+  const short = { id: 2, startTime: 0, endTime: 40000 };
+  const oneOff = peerComparison({ fight: short, pid: 1, casts: [ev(1, 1, 116), ev(2, 1, 116), ev(2, 2, 20572)], peers: [{ pid: 2, output: 1 }], nameOf: (id) => (id === 20572 ? 'Blood Fury' : 'Frostbolt') });
+  check('rotation: one cast of a spell gives no tip', !rotationTips({ comparison: oneOff, role: 'dps', spec: 'Frost Mage', who: String }).some((t) => t.text.includes('Blood Fury')));
+  // Peers who died early, and casts after a death, don't count.
+  check('rotation: a peer who died in the first 20 seconds is left out', peerComparison({ fight, pid: 1, casts, deaths: [{ targetID: 2, timestamp: 5000 }], peers: [{ pid: 2, output: 1 }], nameOf }) === null);
+  const rez = peerComparison({ fight, pid: 1, casts: [...casts, ev(2, 59, 120)], deaths: [{ targetID: 2, timestamp: 30000 }], peers: [{ pid: 2, output: 1 }], nameOf });
+  check('rotation: casts after a death are left out', Math.abs(rez.rows.find((x) => x.name === 'Cone of Cold').best - 3 * 2) < 1e-9, JSON.stringify(rez.rows));
+  // Cancelled casts: begun again and again, then landed. The player was trying the whole time, so no gap.
+  const retry = [ev(1, 0, 999), ev(1, 1, 116, 'begincast'), ev(1, 3, 116, 'begincast'), ev(1, 5, 116, 'begincast'), ev(1, 7, 116, 'begincast'), ev(1, 9.5, 116)];
+  check('rotation: restarted casts aren\'t a gap', !castGaps({ fight: { startTime: 0, endTime: 10000 }, pid: 1, casts: retry }).length);
+  // An interrupted cast isn't joined to a much later instant of the same spell.
+  const nightfall = [ev(1, 1, 686), ev(1, 10, 686, 'begincast'), ev(1, 40, 686), ev(1, 41, 686)];
+  check('rotation: an interrupted cast isn\'t joined to a later one', castGaps({ fight: { startTime: 0, endTime: 42000 }, pid: 1, casts: nightfall }).some((g) => g.from === 10000 && g.to === 40000 && g.after === 686 && !g.fromPull));
+}
+
 out.innerHTML += `\n${pass} passed, ${fail} failed\n`;
 document.title = fail ? `FAIL ${fail}` : `PASS ${pass}`;
 </script>

@@ -172,6 +172,7 @@ export function analyzeNightPlayer(ctx) {
  * @param ctx.rankings   rankings JSON for the fight, or null
  * @param ctx.auras      { buffs, debuffEvents } for this player (fetchPlayerAuras), or null
  * @param ctx.mechanics  analyzeMechanics() result for the fight, or null
+ * @param ctx.extraTips  more tips to rank with these, e.g. rotationTips() from rotation.js
  */
 export function analyzePlayer(ctx) {
   const { fight, pid, lk } = ctx;
@@ -279,6 +280,7 @@ export function analyzePlayer(ctx) {
   } else if (ctx.mechanics?.avoid.length) {
     tip('good', 'You weren\'t hit by any of the tracked avoidable abilities.');
   }
+  tips.push(...(ctx.extraTips || []));
   tips.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 
   return {

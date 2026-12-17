@@ -16,7 +16,9 @@ A static HTML5 site: paste a WoW: Forever Warcraft Logs report link and get a pl
   make-up). The latest tier always loads (at most 25 logs); older history loads only while under 60% of your hourly
   API budget and fills in over later visits, since each log's pulls are cached once fetched.
 - **Per player:** active time, overhealing, parse percentile, cast counts, and a ranked list of tips. Click any player
-  on a pull page.
+  on a pull page. A Rotation card compares each spell's casts a minute with the other players of the same spec in the
+  pull, and shows how quickly they started and their longest gaps in casting (leaving out gaps the whole raid shared).
+  It needs no game data, so it works for every spec straight away.
 - **Progression charts:** fight left at the end of each pull, per boss tonight and across nights on the guild page.
 - **Player trends:** pick anyone on the guild page's raid team or roster for their last 4–12 raid nights: average
   parse per night, deaths and avoidable hits per pull (older half vs newer half), and parse by boss night by night.
@@ -89,6 +91,7 @@ published; `tests/` is left out because the preview page writes a fake login tok
 | `js/guild.js` | Guild synopsis: progression, raid-night trends, roster and attendance |
 | `js/items.js` | Item names from Wowhead tooltip data, cached and filled in after render |
 | `js/performance.js` | Per-player breakdown: active time, cooldown usage, overheal, tips |
+| `js/rotation.js` | Rotation checks with no game data: casts a minute next to same-spec players, opener, casting gaps |
 | `js/specs/` | Buff and DoT uptime targets per spec, keyed `Class-Spec` |
 | `js/mechanics.js` | Avoidable abilities and interrupts per boss |
 | `js/buffs.js` | Raid buff and debuff coverage |

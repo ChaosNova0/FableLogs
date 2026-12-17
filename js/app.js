@@ -3,7 +3,7 @@ import { store } from './store.js';
 import { getClientId, setClientId, getToken, login, logout, handleRedirect, redirectUri } from './auth.js';
 import {
   AuthError, RateLimitError, isAllowedHost, parseLink, parseReportLink, onRateLimit, fetchRateLimit, fetchReport, fetchDeaths,
-  fetchFightDetail, fetchDeathWindows, fetchPlayerCasts, fetchRankings, fetchReportTotals, fetchReportPrep, fetchFightZones, fetchFightTables,
+  fetchFightDetail, fetchDeathWindows, fetchFightCasts, fetchRankings, fetchReportTotals, fetchReportPrep, fetchFightZones, fetchFightTables,
   fetchGuild, fetchGuildReportList, fetchReportFights, fetchGuildAttendance, fetchGuildMembers, fetchZoneInfo, fetchZoneExpansions, fetchTeamSpecs, bossImage, zoneImage, specIcon, guildCachePrefix,
   fetchMechanicEvents, fetchEnemyDebuffs, fetchPlayerAuras, fetchRaidBuffEvents, fetchNamedCasts, fetchFightGraphs, fetchReportRankings, overBudget, clearReportCache,
 } from './api.js';
@@ -25,6 +25,7 @@ import {
 import { classColor, tracksPotions } from './game.js';
 import { fillItemNames } from './items.js';
 import { roleOf, tracksCooldowns } from './cooldowns.js';
+import { castGaps, opener, peerComparison, rotationTips } from './rotation.js';
 
 const $ = (sel) => document.querySelector(sel);
 const view = $('#view');
@@ -1099,6 +1100,34 @@ async function renderNightPlayer(r) {
   bindRefresh(r);
 }
 
+// The player page's Rotation card: casts a minute next to the same spec's other players, and the longest gaps.
+function rotationHtml({ comparison, gaps, start, lk, r, specLabel, role, specKnown }) {
+  const rate = (n) => (n ? n.toFixed(1) : '0');
+  const bestName = comparison ? esc(lk.actor(comparison.best.pid)?.name || 'Top player') : '';
+  const rows = comparison ? comparison.rows.slice(0, 15).map((x) => {
+    const low = x.best >= 1 && x.mine < x.best * 0.6;
+    return `<tr><td>${spellLink(lk, x.id, x.name)}</td>
+      <td class="num ${low ? 'no' : ''}">${rate(x.mine)}</td><td class="num">${rate(x.avg)}</td><td class="num">${rate(x.best)}</td></tr>`;
+  }).join('') : '';
+  const compareBlock = comparison
+    ? `<table class="table rotation"><thead><tr><th>Ability</th><th class="num">You</th><th class="num">Others</th>
+        <th class="num"><a href="${href({ ...r, player: comparison.best.pid })}">${bestName}</a></th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="hint">Casts a minute while alive. "Others" is the average of the other ${esc(specLabel || 'same-spec')} players in this pull; ${bestName} did the most ${role === 'healer' ? 'healing' : 'damage'} of them.
+        Red marks an ability you cast much less than them.</p>`
+    : `<p class="muted">${specKnown
+      ? `Nobody else played ${esc(specLabel)} for long enough in this pull, so there's no one to compare your casts with.`
+      : 'Warcraft Logs didn\'t say which spec you played in this pull, so your casts can\'t be compared with anyone\'s.'}</p>`;
+  const fmtGap = (g) => `<li><b>${fmtTime(g.from)}–${fmtTime(g.to)}</b> · ${Math.round(g.length / 1000)}s with nothing cast${g.fromPull ? ' from the pull' : g.after != null ? `, after ${spellLink(lk, g.after, lk.abilityName(g.after))}` : ''}
+    ${g.raidIdle ? '<span class="muted">(most of the raid stopped too)</span>' : ''}</li>`;
+  return `<section class="card"><h2>Rotation</h2>
+    ${compareBlock}
+    ${start?.mine != null ? `<p>First cast ${fmtTime(start.mine)} into the pull${start.raidMedian != null ? ` <span class="muted">(the raid's typical first cast: ${fmtTime(start.raidMedian)})</span>` : ''}.</p>` : ''}
+    ${gaps.length ? `<h3>Longest gaps in casting</h3><ul class="gaps">${gaps.map(fmtGap).join('')}</ul>
+      <p class="hint">Times you were alive but cast nothing for 5 seconds or more. A long channelled spell shows up as a gap too, and so does
+        waiting for a boss to come back; gaps where most of the raid also stopped aren't counted against you.</p>` : ''}
+  </section>`;
+}
+
 async function renderPlayer(r) {
   setLoading('Loading report…');
   const { report, lk, deaths } = await loadReport(r);
@@ -1110,9 +1139,9 @@ async function renderPlayer(r) {
 
   setLoading(`Analysing ${actor.name}…`);
   const fightDeaths = deaths.filter((d) => d.fight === fight.id);
-  const [detail, casts, rankings, mech, buffEvents] = await Promise.all([
+  const [detail, raidCasts, rankings, mech, buffEvents] = await Promise.all([
     fetchFightDetail(r.host, r.code, fight),
-    fetchPlayerCasts(r.host, r.code, fight, r.player),
+    fetchFightCasts(r.host, r.code, fight),
     fetchRankings(r.host, r.code, fight),
     mechanicsFor(fight.name) ? fetchMechanicEvents(r.host, r.code, [fight.id], trackedNames([fight.name])) : null,
     fetchRaidBuffEvents(r.host, r.code, [fight.id]),
@@ -1124,9 +1153,21 @@ async function renderPlayer(r) {
     ? await fetchPlayerAuras(r.host, r.code, fight, r.player, checks.filter((c) => c.kind === 'debuff').flatMap((c) => c.names))
     : null;
   const prep = consumables(fight, detail.combatants, detail.potions, lk, buffEvents).rows.find((x) => x.pid === r.player) || null;
+  const casts = raidCasts.filter((c) => c.sourceID === r.player);
+
+  // Rotation: compared with the other players of the same spec in this pull, plus the opener and casting gaps.
+  const me = info(r.player);
+  const pids = raidPlayers(fight, lk);
+  const outputOf = (pid) => findEntry(me.role === 'healer' ? detail.healing : detail.damage, pid)?.total || 0;
+  const peers = me.spec ? pids.filter((pid) => pid !== r.player && info(pid).classSpec === me.classSpec).map((pid) => ({ pid, output: outputOf(pid) })) : [];
+  const comparison = peerComparison({ fight, pid: r.player, casts: raidCasts, deaths: fightDeaths, peers, nameOf: (id) => lk.abilityName(id) });
+  const gaps = castGaps({ fight, pid: r.player, casts: raidCasts, deaths: fightDeaths, isPlayer: (id) => lk.isPlayer(id) });
+  const start = opener({ fight, pid: r.player, casts: raidCasts, pids: pids.filter((pid) => info(pid).role !== 'healer') });
+  const specLabel = [me.spec, actor.subType].filter(Boolean).join(' ');
+  const extraTips = rotationTips({ comparison, gaps, start, role: me.role, spec: specLabel, who: (id) => lk.actor(id)?.name || 'Someone' });
   const pa = analyzePlayer({
     fight, pid: r.player, lk, damage: detail.damage, healing: detail.healing,
-    casts, deaths: fightDeaths, prep, rankings, auras,
+    casts, deaths: fightDeaths, prep, rankings, auras, extraTips,
     mechanics: mech ? analyzeMechanics(fight, mech.damage, mech.casts, detail.interrupts, lk, (pid) => info(pid).role, fightDeaths) : null,
   });
 
@@ -1175,6 +1216,7 @@ async function renderPlayer(r) {
       ${pa.hasSpecModule || !Object.keys(SPEC_MODULES).length ? '' : `<p class="hint">These are general checks. Buff and DoT uptime checks for ${esc(pa.spec || 'this spec')} ${esc(actor.subType || '')} aren't written yet.</p>`}
     </section>
     ${uptimesHtml(pa.uptimes, lk)}
+    ${rotationHtml({ comparison, gaps, start, lk, r, specLabel, role: me.role, specKnown: !!me.spec })}
     <section class="${tracksCooldowns() ? 'grid2' : ''}">
       ${tracksCooldowns() ? `<article class="card"><h2>Cooldowns</h2>
         ${cdRows ? `<table class="table cds"><thead><tr><th>Cooldown</th><th class="num">Used / possible</th><th>When</th></tr></thead><tbody>${cdRows}</tbody></table>
@@ -1187,7 +1229,7 @@ async function renderPlayer(r) {
         </tbody></table>` : '<p class="muted">No casts recorded.</p>'}
       </article>
     </section>
-    ${rawBlock('casts', casts)}${rawBlock('auras', auras)}${rawBlock('rankings', rankings)}${rawBlock('damage entry', findEntry(detail.damage, r.player))}${rawBlock('healing entry', findEntry(detail.healing, r.player))}`;
+    ${rawBlock('casts', casts)}${rawBlock('rotation', { comparison, gaps, start, peers })}${rawBlock('auras', auras)}${rawBlock('rankings', rankings)}${rawBlock('damage entry', findEntry(detail.damage, r.player))}${rawBlock('healing entry', findEntry(detail.healing, r.player))}`;
   bindRefresh(r);
 }
 

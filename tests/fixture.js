@@ -1,4 +1,4 @@
-// A fake 10-player WoW: Forever raid night, served by a stubbed fetch so the UI can be previewed without an API client.
+// A fake 11-player WoW: Forever raid night, served by a stubbed fetch so the UI can be previewed without an API client.
 // Only used by tests/preview.html. Boss, ability and item names are made up (apart from Onyxia); real Forever logs
 // haven't been seen yet.
 
@@ -6,7 +6,7 @@ const PLAYERS = [
   [1, 'Bulwark', 'Warrior', 'Protection'], [2, 'Ursoc', 'Druid', 'Guardian'],
   [3, 'Lumen', 'Priest', 'Holy'], [4, 'Lightwell', 'Paladin', 'Holy'], [5, 'Tidecall', 'Shaman', 'Restoration'],
   [6, 'Frostbyte', 'Mage', 'Frost'], [7, 'Shank', 'Rogue', 'Combat'], [8, 'Quiver', 'Hunter', 'BeastMastery'],
-  [9, 'Hexxa', 'Warlock', 'Destruction'], [10, 'Rageclaw', 'Warrior', 'Fury'],
+  [9, 'Hexxa', 'Warlock', 'Destruction'], [10, 'Rageclaw', 'Warrior', 'Fury'], [11, 'Glacia', 'Mage', 'Frost'],
 ];
 const ROLE = { Protection: 'tank', Guardian: 'tank', Holy: 'healer', Restoration: 'healer' };
 const ids = PLAYERS.map((p) => p[0]);
@@ -28,7 +28,11 @@ const ABILITIES = [
   [116257, 'Invocation', 'spell_arcane_arcane03.jpg'], [113746, 'Weakened Armor', 'ability_warrior_sunder.jpg'],
   [84617, 'Revealing Strike', 'inv_sword_97.jpg'], [5171, 'Slice and Dice', 'ability_rogue_slicedice.jpg'],
   [32182, 'Heroism', 'ability_shaman_heroism.jpg'], [64843, 'Divine Hymn', 'spell_holy_divinehymn.jpg'],
-  [98008, 'Spirit Link Totem', 'spell_shaman_spiritlink.jpg'],
+  [98008, 'Spirit Link Totem', 'spell_shaman_spiritlink.jpg'], [120, 'Cone of Cold', 'spell_frost_glacier.jpg'],
+  [23881, 'Bloodthirst', 'spell_nature_bloodlust.jpg'], [1752, 'Sinister Strike', 'spell_shadow_ritualofsacrifice.jpg'],
+  [2643, 'Multi-Shot', 'ability_upgrademoonglaive.jpg'], [686, 'Shadow Bolt', 'spell_shadow_shadowbolt.jpg'],
+  [331, 'Healing Wave', 'spell_nature_magicimmunity.jpg'], [635, 'Holy Light', 'spell_holy_holybolt.jpg'],
+  [6807, 'Maul', 'ability_druid_maul.jpg'], [7386, 'Sunder Armor', 'ability_warrior_sunder.jpg'],
   [81326, 'Physical Vulnerability', 'ability_warrior_colossussmash.jpg'], [115798, 'Weakened Blows', 'ability_warrior_thunderclap.jpg'],
 ];
 
@@ -114,11 +118,25 @@ function table(f, kind) {
   };
 }
 
-const casts = (f, pid) => {
-  if (pid !== 6) return [{ timestamp: f.startTime + 2000, type: 'cast', sourceID: pid, abilityGameID: 116, fight: f.id }];
-  const out = [{ timestamp: f.startTime + 1500, type: 'cast', sourceID: 6, abilityGameID: 12472, fight: f.id }];
-  for (let s = 3; s < (f.endTime - f.startTime) / 1000; s += 2.2) out.push({ timestamp: f.startTime + s * 1000, type: 'cast', sourceID: 6, abilityGameID: 116, fight: f.id });
-  return out;
+// Every player's casts in a pull, for the player page's rotation checks. Everyone stops 120–132s in (the boss is
+// away), Frostbyte also stops 60–75s in on their own and casts Frostbolt slower than Glacia, the other Frost Mage,
+// and never casts Cone of Cold. Frostbolt has a cast time (begincast, then cast); the rest are instants.
+const FILLER = { 1: 7386, 2: 6807, 3: 2061, 4: 635, 5: 331, 7: 1752, 8: 2643, 9: 686, 10: 23881 };
+const fightCasts = (f) => {
+  const out = [];
+  const secs = (f.endTime - f.startTime) / 1000;
+  const away = (s) => s >= 120 && s < 132;
+  const add = (pid, s, ability, castTime = 0) => {
+    if (castTime) out.push({ timestamp: f.startTime + (s - castTime) * 1000, type: 'begincast', sourceID: pid, abilityGameID: ability, fight: f.id });
+    out.push({ timestamp: f.startTime + s * 1000, type: 'cast', sourceID: pid, abilityGameID: ability, fight: f.id });
+  };
+  for (const [pid, ability] of Object.entries(FILLER)) for (let s = 1 + (pid % 3) * 0.4; s < secs; s += 2) if (!away(s)) add(Number(pid), s, ability);
+  add(6, 1.5, 12472);
+  for (let s = 5.5; s < secs; s += 3.2) if (!away(s) && !(s >= 60 && s < 75)) add(6, s, 116, 2.5);
+  add(11, 1, 12472);
+  if (secs > 200) add(11, 190, 12472);
+  for (let s = 3.5; s < secs; s += 2.6) if (!away(s)) add(11, s, Math.round(s / 2.6) % 5 === 0 ? 120 : 116, Math.round(s / 2.6) % 5 === 0 ? 0 : 2.5);
+  return out.sort((a, b) => a.timestamp - b.timestamp);
 };
 
 const interrupts = FIGHTS.flatMap((f) => [7, 7, 7, 10, 1].map((pid, i) => ({ timestamp: f.startTime + 20_000 * (i + 1), type: 'interrupt', sourceID: pid, fight: f.id, abilityGameID: 1766, extraAbilityGameID: 116835 })));
@@ -359,8 +377,7 @@ function respond(query, variables) {
   }
   if (query.includes('dataType: Casts') && query.includes('filterExpression')) return wrap({ events: { data: potions, nextPageTimestamp: null } });
   if (query.includes('dataType: Casts')) {
-    const pid = Number((query.match(/sourceID: (\d+)/) || [])[1]);
-    return wrap({ events: { data: casts(FIGHTS.find((x) => x.id === fightsIn(query)[0]), pid), nextPageTimestamp: null } });
+    return wrap({ events: { data: fightCasts(FIGHTS.find((x) => x.id === fightsIn(query)[0])), nextPageTimestamp: null } });
   }
   return { errors: [{ message: `preview fixture has no answer for: ${query.slice(0, 80)}` }] };
 }
