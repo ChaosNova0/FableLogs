@@ -47,8 +47,8 @@ shows on a real log and its section appears:
 | Avoidable damage and interrupts per boss | `js/mechanics.js` |
 | Slots to enchant | `js/prep.js` (`ENCHANT_SLOTS`) |
 
-Flask and food checks are still on, using the MoP-era name rules in `js/game.js`. They haven't been checked against a
-real Forever log either, so confirm them first.
+Flask and food checks are on. Flask buffs named after their effect (like "Supreme Power", confirmed on a real Forever
+log) are listed in `js/game.js` (`FLASK_BUFFS`); food and elixir names there haven't been checked against a real log yet.
 
 ## Setup
 

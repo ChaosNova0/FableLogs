@@ -12,13 +12,23 @@ export const tracksPotions = () => POTIONS.length > 0;
 export const isPotion = (name = '') => POTIONS.some((p) => p.name === name);
 export const isDpsPotion = (name = '') => POTIONS.some((p) => p.dps && p.name === name);
 
-// Flask, elixir and food detection, kept from the MoP version: "Flask of …" / "Elixir of …" names or flask and elixir
-// icons, and "Well Fed" or a food icon. NOT yet checked on a real Forever log. In the original 2004 game many flask
-// buffs aren't named "Flask of …" (Flask of Supreme Power's buff is "Supreme Power") and many foods aren't "Well Fed",
-// so if Forever does the same, players could be wrongly flagged. Check against a real log (Settings › Show raw API
-// data, the combatant info auras) and add the real names here.
+// Flask buffs whose names don't say "Flask": in Forever, as in the original game, the buff is named after its effect.
+// "Supreme Power" (Flask of Supreme Power) is confirmed on a real Forever log (Dec 2026). The rest are the original
+// game's names and not yet seen in a Forever log; a wrong name here only fails to match, it never flags anyone.
+export const FLASK_BUFFS = [
+  'Supreme Power',          // Flask of Supreme Power, confirmed
+  'Distilled Wisdom',       // Flask of Distilled Wisdom
+  'Flask of the Titans',
+  'Chromatic Resistance',   // Flask of Chromatic Resistance
+  'Petrification',          // Flask of Petrification
+];
+
+// Flask, elixir and food detection: a listed flask buff, a "Flask of …" / "Elixir of …" name, or a flask or elixir
+// icon; and "Well Fed" or a food icon. Food and elixir names haven't been checked on a real Forever log yet: in the
+// original game many foods aren't "Well Fed", so add real names here when a log shows someone wrongly flagged
+// (Warcraft Logs › the pull › Buffs tab › the player).
 export function isFlask(name = '', icon = '') {
-  return /^(flask|elixir) of /i.test(name) || /flask|elixir/i.test(icon);
+  return FLASK_BUFFS.includes(name) || /^(flask|elixir) of /i.test(name) || /flask|elixir/i.test(icon);
 }
 
 export function isFood(name = '', icon = '') {

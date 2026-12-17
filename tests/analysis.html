@@ -128,7 +128,7 @@ const pots = [
 // and enchant slots are empty. Each feature that needs one must then stay quiet: judge nobody and fetch nothing.
 {
   const { CONFIG } = await import('../js/config.js');
-  const { classColor, tracksPotions } = await import('../js/game.js');
+  const { classColor, tracksPotions, isFlask } = await import('../js/game.js');
   const { buffCoverage, debuffCoverage, nightBuffCoverage, raidBuffNames } = await import('../js/buffs.js');
   const { hasMechanics, mechanicsFor, trackedNames } = await import('../js/mechanics.js');
   const { cooldownsFor, tracksCooldowns, roleOf } = await import('../js/cooldowns.js');
@@ -144,6 +144,7 @@ const pots = [
   const p0 = parseReportLink('https://forever.warcraftlogs.com/reports/AbCdEf1234567890#fight=3');
   check('forever: link parsed', p0?.host === 'forever.warcraftlogs.com' && p0.fight === 3, JSON.stringify(p0));
   check('forever: nine classes', classColor('Warrior') !== 'var(--text)' && classColor('Monk') === 'var(--text)' && classColor('Death Knight') === 'var(--text)');
+  check('forever: flask buffs named after their effect', isFlask('Supreme Power', 'inv_potion_41.jpg') && isFlask('Flask of the Titans') && !isFlask('Supreme Power Surge'));
   check('forever: roles', roleOf('Druid', 'Guardian') === 'tank' && roleOf('Paladin', 'Holy') === 'healer' && roleOf('Druid', 'Feral') === 'dps');
 
   const c0 = consumables(report.fights[0], combatants, pots, lk);
