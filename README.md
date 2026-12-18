@@ -5,9 +5,11 @@ A static HTML5 site: paste a WoW: Forever Warcraft Logs report link and get a pl
 - **Report summary:** kills and wipes per boss, best wipe %, who died most, who died first on wipes, most common killing blows.
 - **Per pull:** what happened, how the wipe started, and a recap of each death built from the 10 seconds before it
   (one-shot, single big hit, burst, worn down, fall damage, no healing, repeated hits from the same ability, melee from a boss).
-- **Prep:** missing flask and food; interrupts and dispels; damage and healing done.
-- **Raid prep & gear:** flask and food rates for each player across the night, average item level, and a gear grid
-  with Wowhead tooltips.
+- **Prep:** each player's flask and elixirs at the pull (shown, not scored), missing food; interrupts and dispels;
+  damage and healing done.
+- **Raid prep & gear:** the flasks and elixirs each player used across the night, food rates, average item level, and
+  a gear grid with Wowhead tooltips. With Show raw API data on, a "Buffs at the pull" list shows every buff players
+  had at the pull and how the site reads it, for filling the name lists from a real log.
 - **Kudos:** per pull (top damage and healing, most interrupts and dispels, always casting, top parses, fully prepared,
   deathless kill or last standing) and for the night (never died, last standing most often, night-wide totals).
 - **Guilds:** paste a guild link (`/guild/id/123` or `/guild/us/server/Name`) for a raid progress gallery (boss
@@ -51,8 +53,10 @@ shows on a real log and its section appears:
 | Avoidable damage and interrupts per boss | `js/mechanics.js` |
 | Slots to enchant | `js/prep.js` (`ENCHANT_SLOTS`) |
 
-Flask and food checks are on. Flask buffs named after their effect (like "Supreme Power", confirmed on a real Forever
-log) are listed in `js/game.js` (`FLASK_BUFFS`); food and elixir names there haven't been checked against a real log yet.
+Flasks and elixirs are shown but never scored: Forever has few flasks, and many raiders run several elixirs (one per
+stat) instead. Food is still checked. Flask buffs named after their effect (like "Supreme Power", confirmed on a real
+Forever log) are listed in `js/game.js` (`FLASK_BUFFS`); elixir buffs that don't say "Elixir" go in `ELIXIR_BUFFS`,
+which is empty until a real log shows them. Food names haven't been checked against a real log yet.
 
 ## Setup
 
@@ -88,7 +92,7 @@ published; `tests/` is left out because the preview page writes a fake login tok
 | `js/auth.js` | PKCE login and token storage |
 | `js/api.js` | Link parsing, GraphQL queries, paging, caching |
 | `js/analysis.js` | Rules that turn events into findings (no DOM, no network) |
-| `js/game.js` | Forever potion names, flask and food detection, class colours |
+| `js/game.js` | Forever potion names, flask, elixir and food detection, class colours |
 | `js/cooldowns.js` | Major cooldowns per class and spec, and role detection |
 | `js/guild.js` | Guild synopsis: progression, raid-night trends, roster and attendance |
 | `js/items.js` | Item names from Wowhead tooltip data, cached and filled in after render |

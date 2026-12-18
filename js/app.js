@@ -20,7 +20,7 @@ import { fightKudos, reportKudos } from './kudos.js';
 import { summarizeGuild, buildRoster, buildRaidTeam, groupByExpansion, guildTotals } from './guild.js';
 import { analyzePlayer, analyzeNightPlayer, findEntry, findRanking, specOf } from './performance.js';
 import {
-  buildLookups, playerDeaths, summarizeReport, groupByRaid, analyzeFight, consumables, utility, throughput, raidPlayers,
+  buildLookups, playerDeaths, summarizeReport, groupByRaid, analyzeFight, consumables, aurasAtPull, utility, throughput, raidPlayers,
   fmtTime, fmtDuration, fmtNum, fmtPct, fmtDay, remainingPct,
 } from './analysis.js';
 import { classColor, tracksPotions } from './game.js';
@@ -247,7 +247,7 @@ function renderHome() {
     <section class="hero">
       <h1>Why did we wipe?</h1>
       <p>Paste a Warcraft Logs report link above. FableLogs goes through every boss pull and explains, in plain words, why each player died,
-      what started each wipe, and who pulled without a flask or food.</p>
+      what started each wipe, and who brought which flask, elixirs and food.</p>
       <p>Paste a guild link instead for the guild's progression, raid-night trends and attendance.</p>
       ${getToken() ? '' : '<p><button id="hero-login">Connect Warcraft Logs</button> <span class="hint">You log in with your own Warcraft Logs account. Nothing is stored except in this browser.</span></p>'}
     </section>
@@ -382,7 +382,7 @@ async function renderReport(r) {
     { id: 'overview', label: 'Overview', html: `<div class="report-overview"><div class="report-main">${overview}</div>${reportRosterHtml(report, lk, totals, s, r)}</div>` },
     { id: 'deaths', label: 'Deaths', count: deaths.length, html: deathsTab },
     { id: 'mechanics', label: 'Mechanics', count: nm?.players.reduce((n, p) => n + p.hits, 0), html: nm ? mechanicsNightHtml(nm, lk, r) : '' },
-    { id: 'prep', label: 'Prep & gear', html: `${raidBuffsNightHtml(nightBuffs)}${prepCard(prep, lk)}` },
+    { id: 'prep', label: 'Prep & gear', html: `${raidBuffsNightHtml(nightBuffs)}${prepCard(prep, lk)}${prepData ? aurasAtPullCard(aurasAtPull(prepData.combatants, lk)) : ''}` },
   ])}
     ${rawBlock('fights', report.fights)}${prepData ? rawBlock('combatant info', prepData.combatants.slice(0, 5)) : ''}`;
   bindTabs();
@@ -390,6 +390,13 @@ async function renderReport(r) {
 }
 
 const QUALITY = ['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'artifact', 'heirloom'];
+
+// Flasks or elixirs a player had at the pull across the night: names, with a pull count when it wasn't every pull.
+function usedList(items, pulls) {
+  if (!pulls) return '<span class="muted">?</span>';
+  if (!items.length) return '<span class="muted">None</span>';
+  return items.map((x) => `${esc(x.name)}${x.pulls < pulls ? ` <span class="muted">${x.pulls}/${pulls}</span>` : ''}`).join('<br>');
+}
 
 function rateCell(p, d) {
   if (p == null) return '<td class="muted">?</td>';
@@ -419,25 +426,44 @@ function itemNameLink(g) {
   return `<a class="item-name qt-${QUALITY[g.quality] || 'common'}" ${itemLinkAttrs(g)} data-item-id="${Number(g.id)}">${esc(SLOT_NAMES[g.slot] || 'Item')}</a>`;
 }
 
+const AURA_KINDS = { flask: 'Flask', elixir: 'Elixir', food: 'Food', potion: 'Potion' };
+
+// Only with Show raw API data on: every buff players had at the pull, and how the prep checks read it, so the
+// flask, elixir and food lists in game.js can be filled from a real Forever log. The text box is for copying.
+function aurasAtPullCard(list) {
+  if (!store.get('fl.showRaw', false) || !list.length) return '';
+  const copy = list.map((a) => [a.id ?? '', a.name, a.icon, AURA_KINDS[a.kind] || '', a.players, a.pulls].join('\t')).join('\n');
+  return `<section class="card"><h2>Buffs at the pull</h2>
+    <p class="muted">Every buff players had up when a pull started, across the night. "Read as" is how the prep checks count it today; a blank means it's ignored. Copy the box below to share the list.</p>
+    <details><summary>${list.length} buffs</summary>
+    <table class="table"><thead><tr><th class="num">Spell id</th><th>Buff</th><th>Read as</th><th class="num">Players</th><th class="num">Pulls</th></tr></thead><tbody>
+    ${list.map((a) => `<tr><td class="num">${esc(a.id ?? '')}</td><td>${esc(a.name || '?')}</td><td>${esc(AURA_KINDS[a.kind] || '')}</td>
+      <td class="num">${a.players}</td><td class="num">${a.pulls}</td></tr>`).join('')}
+    </tbody></table>
+    <textarea class="copy-box" readonly rows="8" aria-label="Buff list to copy">${esc(`Spell id\tBuff\tIcon\tRead as\tPlayers\tPulls\n${copy}`)}</textarea>
+    </details>
+  </section>`;
+}
+
 function prepCard(prep, lk) {
   if (!prep) return '<section class="card"><h2>Raid prep &amp; gear</h2><p class="muted">Couldn\'t load buff and gear data for this report.</p></section>';
   if (!prep.hasInfo) return '<section class="card"><h2>Raid prep &amp; gear</h2><p class="muted">No combatant info in this log. It needs Advanced Combat Logging turned on in game.</p></section>';
   const summary = [
     prep.avgIlvl ? `Average item level <b>${prep.avgIlvl.toFixed(1)}</b>` : '',
-    prep.flaskPct != null ? `flasks on <b>${Math.round(prep.flaskPct * 100)}%</b> of pulls` : '',
     prep.foodPct != null ? `food on <b>${Math.round(prep.foodPct * 100)}%</b>` : '',
   ].filter(Boolean).join(' · ');
   return `<section class="card"><h2>Raid prep &amp; gear</h2>
     <p>${summary}</p>
     ${prep.issues.length ? `<ul class="issues">${prep.issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
-      : `<p>Everyone was flasked${prep.tracksEnchants ? ', fed and enchanted' : ' and fed'} all night.</p>`}
+      : `<p>Everyone was fed${prep.tracksEnchants ? ' and enchanted' : ''} all night.</p>`}
     <table class="table prep"><thead><tr>
-      <th>Player</th><th class="num">ilvl</th><th>Flask</th><th>Food</th>${prep.tracksPotions ? '<th>Pre-pot</th><th class="num">Pots</th>' : ''}${prep.tracksEnchants ? '<th>Enchants</th>' : ''}<th>Gear</th>
+      <th>Player</th><th class="num">ilvl</th><th>Flask</th><th>Elixirs</th><th>Food</th>${prep.tracksPotions ? '<th>Pre-pot</th><th class="num">Pots</th>' : ''}${prep.tracksEnchants ? '<th>Enchants</th>' : ''}<th>Gear</th>
     </tr></thead><tbody>
     ${prep.players.map((p) => `<tr>
       <td>${playerTag(lk, p.pid)}</td>
       <td class="num">${p.ilvl ? p.ilvl.toFixed(1) : '?'}</td>
-      ${rateCell(p.flaskPct, `${p.info - p.flaskMissed} of ${p.info} pulls`)}
+      <td>${usedList(p.flasks, p.info)}</td>
+      <td>${usedList(p.elixirs, p.info)}</td>
       ${rateCell(p.foodPct, `${p.info - p.foodMissed} of ${p.info} pulls`)}
       ${prep.tracksPotions ? `${rateCell(p.prePotPct, `${Math.round((p.prePotPct || 0) * p.pulls)} of ${p.pulls} pulls`)}
       <td class="num">${p.combatPots || ''}</td>` : ''}
@@ -446,7 +472,8 @@ function prepCard(prep, lk) {
       <td>${p.gear.length ? `<details><summary>${p.gear.length} items</summary><div class="gear">${p.gear.map(gearIcon).join('')}</div></details>` : ''}</td>
     </tr>`).join('')}
     </tbody></table>
-    <p class="hint">Flask and food are the share of pulls where the buff was up at the pull. Gear is from each player's last pull of the night.
+    <p class="hint">Flasks and elixirs are what each player had up at the pull, with how many pulls. They aren't scored, since many raiders use elixirs instead of a flask.
+      Food is the share of pulls with a food buff at the pull. Gear is from each player's last pull of the night.
       ${prep.tracksEnchants ? `Enchants are checked on ${esc(ENCHANT_SLOTS.map((s) => SLOT_NAMES[s].toLowerCase()).join(', '))}.` : ''}</p>
   </section>`;
 }
@@ -494,20 +521,20 @@ function consumablesCard(c, lk, err) {
   const yes = '<span class="yes">✓</span>';
   const no = '<span class="no">✗</span>';
   const issues = [];
-  if (c.missingFlask.length) issues.push(`No flask: ${c.missingFlask.map((id) => playerTag(lk, id)).join(', ')}`);
   if (c.missingFood.length) issues.push(`No food buff: ${c.missingFood.map((id) => playerTag(lk, id)).join(', ')}`);
   if (c.noPotions.length) issues.push(`No potion at all: ${c.noPotions.map((id) => playerTag(lk, id)).join(', ')}`);
   const pots = c.tracksPotions;
   return `<article class="card"><h2>Consumables</h2>
-    ${issues.length ? `<ul class="issues">${issues.map((i) => `<li>${i}</li>`).join('')}</ul>` : `<p>Everyone had a flask, food${pots ? ' and a potion' : ''}.</p>`}
+    ${issues.length ? `<ul class="issues">${issues.map((i) => `<li>${i}</li>`).join('')}</ul>` : `<p>Everyone had food${pots ? ' and a potion' : ''}.</p>`}
     <details><summary>Full table</summary>
-    <table class="table"><thead><tr><th>Player</th><th>Flask</th><th>Food</th>${pots ? '<th>Pre-pot</th><th>Pots in fight</th>' : ''}</tr></thead><tbody>
+    <table class="table"><thead><tr><th>Player</th><th>Flask</th><th>Elixirs</th><th>Food</th>${pots ? '<th>Pre-pot</th><th>Pots in fight</th>' : ''}</tr></thead><tbody>
     ${c.rows.map((row) => `<tr><td>${playerTag(lk, row.pid)}</td>
-      <td>${row.hasInfo ? (row.flask ? `${yes} <span class="muted">${esc(row.flask)}</span>` : no) : '<span class="muted">?</span>'}</td>
+      <td>${row.hasInfo ? (row.flask ? esc(row.flask) : '<span class="muted">None</span>') : '<span class="muted">?</span>'}</td>
+      <td>${row.hasInfo ? (row.elixirs.length ? row.elixirs.map(esc).join('<br>') : '<span class="muted">None</span>') : '<span class="muted">?</span>'}</td>
       <td>${row.hasInfo ? (row.food ? yes : no) : '<span class="muted">?</span>'}</td>
       ${pots ? `<td>${row.prePot ? yes : no}</td><td>${row.combatPots || ''}</td>` : ''}</tr>`).join('')}
     </tbody></table></details>
-    <p class="hint">Flask and food come from the buffs each player had at the pull.${pots ? ' Potions are matched by name.' : ''}</p>
+    <p class="hint">Flask, elixirs and food come from the buffs each player had at the pull. Flasks and elixirs are shown but not scored.${pots ? ' Potions are matched by name.' : ''}</p>
   </article>`;
 }
 

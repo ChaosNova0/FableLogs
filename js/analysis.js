@@ -1,5 +1,5 @@
 // Pure analysis over Warcraft Logs data. No DOM, no network: everything here takes plain objects.
-import { isFlask, isFood, isPotion, isDpsPotion, tracksPotions } from './game.js';
+import { isFlask, isElixir, isFood, isPotion, isDpsPotion, tracksPotions } from './game.js';
 
 const MELEE = 1;
 const WINDOW_MS = 10_000;
@@ -322,12 +322,44 @@ export function analyzeFight(fight, deaths, windowEvents, lk) {
 
 // ---------- Prep, utility, throughput ----------
 
-function auraName(aura, lk) {
+export function auraName(aura, lk) {
   return aura.name || lk.abilities.get(aura.ability)?.name || '';
 }
 
-function auraIcon(aura, lk) {
+export function auraIcon(aura, lk) {
   return aura.icon || lk.abilities.get(aura.ability)?.icon || '';
+}
+
+// How the prep checks read one aura: 'flask', 'elixir', 'food', 'potion', or null for anything else.
+export function auraKind(name, icon) {
+  if (isFlask(name, icon)) return 'flask';
+  if (isElixir(name, icon)) return 'elixir';
+  if (isFood(name, icon)) return 'food';
+  if (isPotion(name)) return 'potion';
+  return null;
+}
+
+// Every aura players had at the pull, across the given CombatantInfo events, with how many players and pulls had it
+// and how the prep checks read it. For filling the flask, elixir and food lists from a real log.
+export function aurasAtPull(combatants, lk) {
+  const byId = new Map();
+  for (const c of combatants) {
+    if (!lk.isPlayer(c.sourceID)) continue;
+    for (const a of c.auras || []) {
+      const key = a.ability ?? auraName(a, lk);
+      if (!byId.has(key)) {
+        const name = auraName(a, lk);
+        const icon = auraIcon(a, lk);
+        byId.set(key, { id: a.ability ?? null, name, icon, kind: auraKind(name, icon), players: new Set(), pulls: new Set() });
+      }
+      const e = byId.get(key);
+      e.players.add(c.sourceID);
+      e.pulls.add(c.fight);
+    }
+  }
+  return [...byId.values()]
+    .map((e) => ({ ...e, players: e.players.size, pulls: e.pulls.size }))
+    .sort((a, b) => b.players - a.players || a.name.localeCompare(b.name));
 }
 
 // buffEvents: potion (and raid) buff events in the pull, from fetchRaidBuffEvents. The pull snapshot can leave out a
@@ -346,6 +378,7 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
     const auras = info?.auras || [];
     const flask = auras.find((a) => isFlask(auraName(a, lk), auraIcon(a, lk)));
     const food = auras.find((a) => isFood(auraName(a, lk), auraIcon(a, lk)));
+    const elixirs = [...new Set(auras.filter((a) => isElixir(auraName(a, lk), auraIcon(a, lk))).map((a) => auraName(a, lk) || 'Elixir'))];
     const mine = potions.filter((p) => p.sourceID === pid && p.type === 'cast');
     const potName = (p) => lk.abilityName(p.abilityGameID);
     const prePot = auras.some((a) => isPotion(auraName(a, lk))) || potionUpAtPull(pid)
@@ -354,7 +387,8 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
     return {
       pid,
       hasInfo: !!info,
-      flask: flask ? auraName(flask, lk) || 'Yes' : null,
+      flask: flask ? auraName(flask, lk) || 'Flask' : null,
+      elixirs,
       food: !!food,
       prePot,
       combatPots,
@@ -365,7 +399,7 @@ export function consumables(fight, combatants, potions, lk, buffEvents = []) {
   return {
     rows,
     hasInfo: withInfo.length > 0,
-    missingFlask: withInfo.filter((r) => !r.flask).map((r) => r.pid),
+    // Flasks and elixirs are shown but not judged (see game.js), so only missing food is listed.
     missingFood: withInfo.filter((r) => !r.food).map((r) => r.pid),
     // False while no potion names are known for the game (see game.js): then nobody is judged on potions.
     tracksPotions: tracksPotions(),

@@ -38,6 +38,7 @@ function missingEnchants(gear) {
 }
 
 const pct = (n, d) => (d ? n / d : null);
+const byUse = (counts) => [...counts].map(([name, pulls]) => ({ name, pulls })).sort((a, b) => b.pulls - a.pulls || a.name.localeCompare(b.name));
 
 /**
  * @param combatants  CombatantInfo events across the night (each has .fight)
@@ -48,7 +49,9 @@ const pct = (n, d) => (d ? n / d : null);
 export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
   const byPlayer = new Map();
   const row = (pid) => {
-    if (!byPlayer.has(pid)) byPlayer.set(pid, { pid, pulls: 0, info: 0, flask: 0, food: 0, prePot: 0, combatPots: 0, latest: null });
+    if (!byPlayer.has(pid)) {
+      byPlayer.set(pid, { pid, pulls: 0, info: 0, flask: 0, food: 0, prePot: 0, combatPots: 0, latest: null, flasks: new Map(), elixirs: new Map() });
+    }
     return byPlayer.get(pid);
   };
 
@@ -62,7 +65,11 @@ export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
       p.combatPots += r.combatPots;
       if (!r.hasInfo) continue;
       p.info++;
-      if (r.flask) p.flask++;
+      if (r.flask) {
+        p.flask++;
+        p.flasks.set(r.flask, (p.flasks.get(r.flask) || 0) + 1);
+      }
+      for (const e of r.elixirs || []) p.elixirs.set(e, (p.elixirs.get(e) || 0) + 1);
       if (r.food) p.food++;
     }
     for (const c of fc) {
@@ -81,6 +88,9 @@ export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
       foodPct: pct(p.food, p.info),
       prePotPct: tracksPotions() ? pct(p.prePot, p.pulls) : null,
       flaskMissed: p.info - p.flask,
+      // { name, pulls }, most-used first: what the player had up at the pull, shown but not judged.
+      flasks: byUse(p.flasks),
+      elixirs: byUse(p.elixirs),
       foodMissed: p.info - p.food,
       combatPots: p.combatPots,
       ilvl: gear.length ? itemLevel(gear) : null,
@@ -93,8 +103,7 @@ export function prepOverview(report, lk, combatants, potions, buffEvents = []) {
   const ilvls = players.map((p) => p.ilvl).filter(Boolean);
   const issues = [];
   const name = (p) => lk.sourceName(p.pid);
-  const flaskless = withInfo.filter((p) => p.flaskMissed).sort((a, b) => b.flaskMissed - a.flaskMissed);
-  if (flaskless.length) issues.push(`Pulled without a flask: ${flaskless.map((p) => `${name(p)} (${p.flaskMissed}/${p.info})`).join(', ')}.`);
+  // No "pulled without a flask" line: in Forever many raiders use elixirs instead, so flasks are shown, not judged.
   const foodless = withInfo.filter((p) => p.foodMissed).sort((a, b) => b.foodMissed - a.foodMissed);
   if (foodless.length) issues.push(`Pulled without food: ${foodless.map((p) => `${name(p)} (${p.foodMissed}/${p.info})`).join(', ')}.`);
   const unenchanted = players.filter((p) => p.missingEnchants.length);

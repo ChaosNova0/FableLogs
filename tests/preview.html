@@ -51,6 +51,8 @@
     installFixture();
     const tab = new URLSearchParams(location.search).get("tab");
     if (tab) for (const k of ["fl.tab.report", "fl.tab.fight", "fl.tab.guild", "fl.tab.compare"]) localStorage.setItem(k, JSON.stringify(tab));
+    // ?raw=1 turns on Settings › Show raw API data, e.g. for the "Buffs at the pull" list on Prep & gear.
+    if (new URLSearchParams(location.search).get("raw")) localStorage.setItem("fl.showRaw", "true");
     const limit = new URLSearchParams(location.search).get("limit");
     if (limit) localStorage.setItem("fl.guildLimit", limit);
     await import("../js/app.js");

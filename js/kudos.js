@@ -62,13 +62,16 @@ export function fightKudos({ fight, lk, detail, deaths, prep, rankings }) {
   }
 
   if (prep?.hasInfo) {
-    // Potions only count once the game's potion names are known (game.js).
+    // Food plus a flask or at least one elixir: in Forever many raiders use elixirs instead of a flask (game.js).
+    // Potions only count once the game's potion names are known.
     const pots = tracksPotions();
-    const ready = prep.rows.filter((r) => r.hasInfo && r.flask && r.food && (!pots || r.prePot || r.combatPots || r.otherPots.length));
+    const ready = prep.rows.filter((r) => r.hasInfo && r.food && (r.flask || r.elixirs?.length)
+      && (!pots || r.prePot || r.combatPots || r.otherPots.length));
+    const what = pots ? 'a flask or elixirs, food and a potion' : 'a flask or elixirs, and food';
     if (ready.length === players.length && ready.length > 0) {
-      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: [], text: pots ? 'Everyone had a flask, food and a potion' : 'Everyone had a flask and food' });
+      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: [], text: `Everyone had ${what}` });
     } else if (ready.length) {
-      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: ready.map((r) => r.pid), text: pots ? 'Flask, food and a potion' : 'Flask and food' });
+      kudos.push({ icon: '⚗', title: 'Fully prepared', pids: ready.map((r) => r.pid), text: what[0].toUpperCase() + what.slice(1) });
     }
   }
 

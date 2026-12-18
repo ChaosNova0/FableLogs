@@ -19,6 +19,7 @@ const ABILITIES = [
   [116784, 'Barrow Flame', 'spell_fire_felflamering.jpg'], [117558, 'Soul Leech', 'spell_shadow_lifedrain02.jpg'],
   [116161, 'Wandering Spirit', 'spell_shadow_soulgem.jpg'], [2061, 'Flash Heal', 'spell_holy_flashheal.jpg'],
   [105691, 'Flask of the Titans', 'inv_potion_62.jpg'], [104277, 'Well Fed', 'spell_misc_food.jpg'],
+  [17538, 'Elixir of the Mongoose', 'inv_potion_32.jpg'], [17539, 'Greater Arcane Elixir', 'inv_potion_25.jpg'],
   [105702, 'Mighty Rage Potion', 'inv_potion_41.jpg'], [1766, 'Kick', 'ability_kick.jpg'],
   [116835, 'Shadow Bolt Volley', 'spell_shadow_shadowbolt.jpg'], [3, 'Falling', 'ability_rogue_quickrecovery.jpg'],
   [122336, 'Deep Breath', 'spell_fire_selfdestruct.jpg'], [1126, 'Mark of the Wild', 'spell_nature_regeneration.jpg'],
@@ -94,7 +95,10 @@ const MISSING = { 7: [6, 7], 9: [14] };
 const combatants = FIGHTS.flatMap((f) => ids.map((pid) => ({
   timestamp: f.startTime, type: 'combatantinfo', sourceID: pid, fight: f.id, gear: gear(pid, MISSING[pid]),
   auras: [
-    ...((pid === 9 && f.id > 3) || (pid === 7 && f.id % 2) ? [] : [{ source: pid, ability: 105691, stacks: 1 }]),
+    ...((pid === 9 && f.id > 3) || (pid === 7 && f.id % 2) || pid === 11 ? [] : [{ source: pid, ability: 105691, stacks: 1 }]),
+    // Elixirs: Shank and Quiver run Mongoose, the casters Greater Arcane (Glacia skips her flask for it).
+    ...([7, 8].includes(pid) ? [{ source: pid, ability: 17538, stacks: 1 }] : []),
+    ...([6, 9, 11].includes(pid) ? [{ source: pid, ability: 17539, stacks: 1 }] : []),
     ...(pid === 10 && f.id === 6 ? [] : [{ source: pid, ability: 104277, stacks: 1 }]),
     // Raid buffs. Nobody brings spell haste; Shank missed Mark of the Wild on the first pull.
     ...[[1126, 2], [21562, 3], [6673, 1], [1459, 6], [113742, 7], [116956, 5]].filter(([ab]) => !(ab === 1126 && pid === 7 && f.id === 1))

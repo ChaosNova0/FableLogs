@@ -144,13 +144,10 @@ export function analyzeNightPlayer(ctx) {
     add('good', 'No avoidable hits from the tracked boss abilities.');
   }
   if (best) add(best.parse >= 75 ? 'good' : 'info', `Best parse: ${Math.round(best.parse)} on ${best.fight.name}${parses.length > 1 ? `; ${Math.round(avgParse)} on average across ${parses.length} kills` : ''}.`);
+  // Flasks and elixirs are shown on the Prep & gear tab but not judged (game.js), so only food is checked here.
   if (ctx.prep?.info) {
-    const misses = [
-      ctx.prep.flaskMissed && `no flask on ${ctx.prep.flaskMissed} of ${ctx.prep.info} pulls`,
-      ctx.prep.foodMissed && `no food on ${ctx.prep.foodMissed} of ${ctx.prep.info} pulls`,
-    ].filter(Boolean);
-    if (misses.length) add('minor', `Prep: ${misses.join(', ')}.`);
-    else add('good', 'Flasked and fed on every pull.');
+    if (ctx.prep.foodMissed) add('minor', `Prep: no food on ${ctx.prep.foodMissed} of ${ctx.prep.info} pulls.`);
+    else add('good', 'Fed on every pull.');
   }
   highlights.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 
@@ -245,8 +242,7 @@ export function analyzePlayer(ctx) {
   }
 
   if (ctx.prep?.hasInfo) {
-    const missing = [!ctx.prep.flask && 'a flask', !ctx.prep.food && 'a food buff'].filter(Boolean);
-    if (missing.length) tip('minor', `You pulled without ${missing.join(' or ')}.`);
+    if (!ctx.prep.food) tip('minor', 'You pulled without a food buff.');
   }
   const usedManaPot = role === 'healer' && ctx.prep?.otherPots.length > 0;
   // Potions aren't judged while the game's potion names aren't known (game.js).

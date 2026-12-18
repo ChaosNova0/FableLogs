@@ -128,7 +128,7 @@ const pots = [
 // and enchant slots are empty. Each feature that needs one must then stay quiet: judge nobody and fetch nothing.
 {
   const { CONFIG } = await import('../js/config.js');
-  const { classColor, tracksPotions, isFlask } = await import('../js/game.js');
+  const { classColor, tracksPotions, isFlask, isElixir } = await import('../js/game.js');
   const { buffCoverage, debuffCoverage, nightBuffCoverage, raidBuffNames } = await import('../js/buffs.js');
   const { hasMechanics, mechanicsFor, trackedNames } = await import('../js/mechanics.js');
   const { cooldownsFor, tracksCooldowns, roleOf } = await import('../js/cooldowns.js');
@@ -145,20 +145,28 @@ const pots = [
   check('forever: link parsed', p0?.host === 'forever.warcraftlogs.com' && p0.fight === 3, JSON.stringify(p0));
   check('forever: nine classes', classColor('Warrior') !== 'var(--text)' && classColor('Monk') === 'var(--text)' && classColor('Death Knight') === 'var(--text)');
   check('forever: flask buffs named after their effect', isFlask('Supreme Power', 'inv_potion_41.jpg') && isFlask('Flask of the Titans') && !isFlask('Supreme Power Surge'));
+  check('forever: elixirs are not flasks', !isFlask('Elixir of the Mongoose') && isElixir('Elixir of the Mongoose') && isElixir('Greater Arcane Elixir')
+    && isElixir('Mystery Buff', 'inv_potion_elixir_01.jpg') && !isElixir('Supreme Power') && !isElixir('Flask of the Titans') && !isElixir('Well Fed'));
   check('forever: roles', roleOf('Druid', 'Guardian') === 'tank' && roleOf('Paladin', 'Holy') === 'healer' && roleOf('Druid', 'Feral') === 'dps');
 
   const c0 = consumables(report.fights[0], combatants, pots, lk);
   check('no potion list: potions not judged', !tracksPotions() && c0.tracksPotions === false && c0.noPotions.length === 0, c0.noPotions.join());
-  check('no potion list: flask and food still judged', c0.missingFlask.join() === '2,3' && c0.missingFood.join() === '3');
+  check('no potion list: food still judged, flask not', c0.missingFood.join() === '3' && c0.missingFlask === undefined);
   const fedOnly = consumables(report.fights[0], [{ sourceID: 1, auras: [{ ability: 105691 }, { ability: 104277 }] }], [], lk);
   const fk0 = fightKudos({ fight: report.fights[0], lk, detail: { damage: { entries: [] }, healing: { entries: [] }, interrupts: [], dispels: [] }, deaths: [], prep: fedOnly, rankings: null });
   const prepared = fk0.find((k) => k.title === 'Fully prepared');
-  check('no potion list: fully prepared is flask and food', prepared?.pids.join() === '1' && prepared.text === 'Flask and food', JSON.stringify(prepared));
+  check('no potion list: fully prepared is flask or elixirs, and food', prepared?.pids.join() === '1' && prepared.text === 'A flask or elixirs, and food', JSON.stringify(prepared));
   const pa0 = analyzePlayer({
     fight: { id: 1, startTime: 0, endTime: 100000 }, pid: 3, lk, healing: null, casts: [], deaths: [], rankings: null,
     damage: { entries: [{ id: 3, icon: 'Mage-Frost', total: 1000, activeTime: 95000 }] }, prep: fedOnly.rows.find((r) => r.pid === 3),
   });
   check('no potion list: no potion tip', !pa0.tips.some((x) => x.text.includes('potion')), JSON.stringify(pa0.tips));
+  const pa0b = analyzePlayer({
+    fight: { id: 1, startTime: 0, endTime: 100000 }, pid: 3, lk, healing: null, casts: [], deaths: [], rankings: null,
+    damage: { entries: [{ id: 3, icon: 'Mage-Frost', total: 1000, activeTime: 95000 }] },
+    prep: consumables(report.fights[0], [{ sourceID: 3, auras: [] }], [], lk).rows.find((r) => r.pid === 3),
+  });
+  check('no flask tip, food tip stays', !pa0b.tips.some((x) => /flask/i.test(x.text)) && pa0b.tips.some((x) => x.text === 'You pulled without a food buff.'), JSON.stringify(pa0b.tips));
   check('no cooldown list: none judged', !tracksCooldowns() && cooldownsFor('Mage', 'Frost').length === 0 && pa0.cooldowns.length === 0 && RAID_COOLDOWNS.length === 0);
   check('no spec checks', Object.keys(SPEC_MODULES).length === 0 && !pa0.hasSpecModule && pa0.uptimes.length === 0);
 
@@ -236,7 +244,7 @@ loadTestTables();
   }
 }
 const c = consumables(report.fights[0], combatants, pots, lk);
-check('missing flask', c.missingFlask.join() === '2,3', c.missingFlask.join());
+check('flask shown, not judged', c.rows.find((r) => r.pid === 1).flask === lk.abilityName(105691) && c.rows.find((r) => r.pid === 2).flask === null && c.missingFlask === undefined);
 check('missing food', c.missingFood.join() === '3', c.missingFood.join());
 check('aura pre-pot', c.rows.find((r) => r.pid === 2).prePot === true);
 check('cast pre-pot', c.rows.find((r) => r.pid === 3).prePot === true);
@@ -359,8 +367,38 @@ check('prep: flask 1 of 2', warrior.flaskPct === 0.5 && warrior.flaskMissed === 
 check('prep: priest pre-pot 1 of 2', priestP.prePotPct === 0.5, String(priestP.prePotPct));
 check('prep: sorted by ilvl', po.players[0].pid === 1);
 check('prep: no-info players have null rates', po.players.find((p) => p.pid === 3).flaskPct === null);
-check('prep: issues mention flask and enchants', po.issues.some((i) => i.startsWith('Pulled without a flask: Tanky (1/2)')) && po.issues.some((i) => i.includes('Tanky (legs, feet)')), JSON.stringify(po.issues));
+check('prep: issues mention enchants, never flasks', !po.issues.some((i) => /flask/i.test(i)) && po.issues.some((i) => i.includes('Tanky (legs, feet)')), JSON.stringify(po.issues));
+check('prep: flasks used, with pull counts', warrior.flasks.length === 1 && warrior.flasks[0].name === lk.abilityName(105691) && warrior.flasks[0].pulls === 1 && warrior.elixirs.length === 0, JSON.stringify(warrior.flasks));
 check('prep: raid flask rate', po.flaskPct === 0.75, String(po.flaskPct));
+
+// Elixirs instead of a flask: shown per pull and across the night, counted for "Fully prepared", never flagged.
+{
+  const { fightKudos } = await import('../js/kudos.js');
+  const { aurasAtPull } = await import('../js/analysis.js');
+  const elixirCi = [
+    { type: 'combatantinfo', fight: 1, sourceID: 1, auras: [{ ability: 104277 }, { ability: 9001, name: 'Elixir of the Mongoose' }, { ability: 9002, name: 'Greater Agility', icon: 'inv_potion_94.jpg' }] },
+    { type: 'combatantinfo', fight: 1, sourceID: 2, auras: [{ ability: 104277 }, { ability: 9003, name: 'Greater Arcane Elixir' }, { ability: 9003, name: 'Greater Arcane Elixir' }] },
+    { type: 'combatantinfo', fight: 2, sourceID: 2, auras: [{ ability: 104277 }, { ability: 105691 }] },
+  ];
+  // A potion each, so "Fully prepared" holds whether or not potions are tracked at this point in the tests.
+  const anyPots = [1, 2].map((pid) => ({ type: 'cast', sourceID: pid, abilityGameID: 105702, timestamp: 1000 }));
+  const ce = consumables(report.fights[0], elixirCi.filter((x) => x.fight === 1), anyPots, lk);
+  const r1 = ce.rows.find((r) => r.pid === 1), r2 = ce.rows.find((r) => r.pid === 2);
+  check('elixirs: listed per pull, flask left empty', r1.flask === null && r1.elixirs.join() === 'Elixir of the Mongoose'
+    && r2.elixirs.join() === 'Greater Arcane Elixir', JSON.stringify([r1, r2]));
+  const ek = fightKudos({ fight: report.fights[0], lk, detail: { damage: { entries: [] }, healing: { entries: [] }, interrupts: [], dispels: [] }, deaths: [], prep: ce, rankings: null });
+  check('elixirs: count as prepared without a flask', ek.find((k) => k.title === 'Fully prepared')?.pids.join() === '1,2', JSON.stringify(ek));
+  const pe = prepOverview(report, lk, elixirCi, []);
+  const p2 = pe.players.find((p) => p.pid === 2);
+  check('elixirs: night list with pull counts', p2.flasks.map((f) => `${f.name}:${f.pulls}`).join() === `${lk.abilityName(105691)}:1`
+    && p2.elixirs.map((e) => `${e.name}:${e.pulls}`).join() === 'Greater Arcane Elixir:1' && !pe.issues.length, JSON.stringify(p2));
+  const seen = aurasAtPull(elixirCi, lk);
+  const byName = (n) => seen.find((a) => a.name === n);
+  check('buffs at the pull: one row per buff, players and pulls counted', byName('Well Fed')?.players === 2 && byName('Well Fed').pulls === 2
+    && byName('Greater Arcane Elixir').players === 1 && seen.length === 5, JSON.stringify(seen));
+  check('buffs at the pull: read as', byName('Well Fed').kind === 'food' && byName(lk.abilityName(105691)).kind === 'flask'
+    && byName('Elixir of the Mongoose').kind === 'elixir' && byName('Greater Agility').kind === null, JSON.stringify(seen.map((a) => [a.name, a.kind])));
+}
 
 // ---------- Raid grouping ----------
 const { groupByRaid } = await import('../js/analysis.js');
@@ -389,7 +427,7 @@ check('night: spec and role', np.spec === 'Frost' && np.role === 'dps' && np.out
 check('night: output across boss time', Math.round(np.output) === 100000, String(np.output));
 check('night: death and parse', np.deaths === 1 && np.rows[0].diedAt === 60000 && np.rows[1].parse === 88 && np.rows[0].parse === null);
 check('night: highlights', np.highlights.some((h) => h.text.startsWith('Died on 1 of 2 pulls, and was the first to die on 1 wipe'))
-  && np.highlights.some((h) => h.text.startsWith('Best parse: 88 on Stone Guard')) && np.highlights.some((h) => h.text.startsWith('Prep: no flask on 1 of 2')),
+  && np.highlights.some((h) => h.text.startsWith('Best parse: 88 on Stone Guard')) && np.highlights.some((h) => h.text === 'Fed on every pull.') && !np.highlights.some((h) => /flask/i.test(h.text)),
 JSON.stringify(np.highlights));
 
 // ---------- Guild ----------
